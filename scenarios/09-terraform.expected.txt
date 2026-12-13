@@ -1,0 +1,46 @@
+==> approvals (alice requests, sandbox auto-approves clean versions)
+--- terraform init (providers from the mirror, module from the module registry)
+Initializing the backend...
+Initializing modules...
+Downloading registry.terraform.io/cloudposse/label/null 0.25.0 for label
+Initializing provider plugins...
+- Installing hashicorp/random v3.7.2...
+- Installed hashicorp/random v3.7.2 (verified checksum)
+- Installing hashicorp/aws v6.2.0...
+- Installed hashicorp/aws v6.2.0 (verified checksum)
+Terraform has been successfully initialized!
+Success! The configuration is valid.
+
+--- installed providers, from the lock file (hashes recorded: zh = archive, h1 = contents)
+provider "registry.terraform.io/hashicorp/aws" {
+  version     = "6.2.0"
+  constraints = "6.2.0"
+provider "registry.terraform.io/hashicorp/random" {
+  version     = "3.7.2"
+  constraints = "3.7.2"
+--- terraform plan (fake credentials, nothing is applied)
+  # aws_s3_bucket.assets will be created
+  # random_id.suffix will be created
+Plan: 2 to add, 0 to change, 0 to destroy.
+--- unapproved module version (0.24.1) is refused
+Error: Unresolvable module version constraint
+There is no available version of module
+given version constraint. The newest available version is 0.25.0.
+--- yardlock why
+terraform-module cloudposse/label/null 0.24.1
+Version: not in the catalog yet (never requested or fetched)
+
+Feed sandbox: unknown
+  Not approved in this feed, so the feed does not list it.
+  Request it: yardlock request pkg terraform-module cloudposse/label/null 0.24.1 --feed sandbox --reason TEXT
+  or open:    https://yardlock.example.com/requests/new?feed=sandbox&format=terraform-module&package=cloudposse%2Flabel%2Fnull&version=0.24.1
+--- unapproved provider version (hashicorp/random 3.7.1) is refused
+Downloading registry.terraform.io/cloudposse/label/null 0.25.0 for label...
+Initializing provider plugins...
+Error: Failed to query available provider packages
+Could not retrieve the list of available versions for provider
+    terraform providers
+terraform hashicorp/random 3.7.1
+Version: not in the catalog yet (never requested or fetched)
+
+OK: scenario 9

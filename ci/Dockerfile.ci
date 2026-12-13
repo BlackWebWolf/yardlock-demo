@@ -1,0 +1,10 @@
+# The image every Yardlock CI job runs in: a shell, jq and the yardlock CLI (the release image itself is distroless:
+# no shell, so a CI runner cannot use it directly). Build it, push it to your own registry, and put the pushed digest
+# in YARDLOCK_CI_IMAGE (ci/.gitlab-ci.yml). Both bases are pinned by digest.
+FROM ghcr.io/blackwebwolf/yardlock:v0.2.1@sha256:3391be09c71f927ed5d1d576bd1203e91945619c19f7f5b186887c79a48f9b18 AS yardlock
+
+FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+RUN apk add --no-cache jq ca-certificates
+COPY --from=yardlock /usr/local/bin/yardlock /usr/local/bin/yardlock
+COPY ci/scripts/yardlock-ci.sh /usr/local/bin/yardlock-ci.sh
+USER 65532:65532

@@ -1,0 +1,18 @@
+# One-node kind cluster for the Yardlock demo. cluster/up.sh renders this file into .state/cluster/ (the
+# placeholders below are filled in at run time so no real host name is tracked).
+#   __CERTS_DIR__   host dir with containerd registry configs (rendered from cluster/containerd/)
+# The node image is pinned by digest (kindest/node v1.35.0 for kind v0.31.0).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: yardlock-demo
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.35.0@sha256:4613778f3cfcd10e615029370f5786704559103cf27bef934597ba562b269661
+    extraMounts:
+      - hostPath: __CERTS_DIR__
+        containerPath: /etc/containerd/certs.d
+        readOnly: true
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.cri.v1.images".registry]
+      config_path = "/etc/containerd/certs.d"

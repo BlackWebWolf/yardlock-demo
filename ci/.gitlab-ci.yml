@@ -1,0 +1,134 @@
+# Yardlock in GitLab CI for the Acme Shop demo.
+#
+#   merge request      yardlock:diff   fails when a lockfile entry is not approved in the gate feed (sandbox)
+#                      yardlock:request files a request for what is missing (only runs when the diff failed)
+#                      install:*        npm ci / go build THROUGH Yardlock: an unapproved version cannot be installed
+#   protected main     yardlock:promote-staging  promotes what sandbox approved (require_protected_ref feed)
+#                      yardlock:promote-prod     same, manual, after staging approvers (bob/grace) decided
+#
+# Authentication: GitLab ID tokens. `id_tokens: YARDLOCK_TOKEN: aud: yardlock` makes GitLab put a signed job JWT in
+# $YARDLOCK_TOKEN, which the yardlock CLI and the npm/go clients send as `Authorization: Bearer`. Nothing is stored.
+#
+# SERVER SIDE (Yardlock gateway; chart: config.ciJwt.*, local stack: gateway environment):
+#   YARDLOCK_CI_JWT_ISSUER     = https://gitlab.example.com             (your GitLab, https; JWKS at <issuer>/oauth/discovery/keys)
+#   YARDLOCK_CI_JWT_AUDIENCE   = yardlock                               (must equal `aud` below; any string you choose)
+#   YARDLOCK_CI_JWT_NAMESPACES = acme/shop                              (required: project_path must equal or sit below one entry)
+#   YARDLOCK_CI_JWT_GROUPS     = developers,staging-approvers,prod-approvers
+#                                (groups EVERY verified pipeline principal gets. `promote` needs the target feed's
+#                                 approver group (403 "not an approver of feed staging" otherwise), so the promote
+#                                 jobs need staging-approvers / prod-approvers here. Pipelines still cannot decide
+#                                 requests, and the protected-ref rule below keeps MR pipelines out of staging/prod.)
+#   YARDLOCK_REQUIRE_PROTECTED_REF_FEEDS = staging,prod  (default)      (promotion into these feeds needs ref_protected=true)
+# The pipeline principal is `gitlab:project/<project_id>` (stable across renames). The ref_protected claim is true
+# only on protected branches/tags: protect `main` (Settings > Repository > Protected branches) or promotion is
+# refused with 403 protected_ref_required. Feature branches and MRs can still request (they only ask).
+# Rotating the audience: change YARDLOCK_CI_JWT_AUDIENCE and `aud` below in the same change; no overlap window.
+#
+# CI/CD variables to set in the project (Settings > CI/CD > Variables, not in this file):
+#   YARDLOCK_URL        https://yardlock.example.com
+#   YARDLOCK_CI_IMAGE   your build of ci/Dockerfile.ci, referenced by digest: registry.example.com/platform/yardlock-ci@sha256:<digest>
+# Everything else here is pinned by digest.
+#
+# Checked locally with scripts in ci/README.md (YAML structure + digest pins). It was NOT run on a GitLab instance.
+
+stages: [gate, request, install, promote]
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_REF_PROTECTED == "true"
+
+variables:
+  YARDLOCK_GATE_FEED: sandbox            # feed a merge request must be approved in
+  LOCKFILES: "services/web/package-lock.json services/api/go.sum"
+  GIT_DEPTH: "1"
+
+.yardlock:
+  image:
+    name: $YARDLOCK_CI_IMAGE
+    entrypoint: [""]
+  id_tokens:
+    YARDLOCK_TOKEN:
+      aud: yardlock                      # = YARDLOCK_CI_JWT_AUDIENCE
+
+yardlock:diff:
+  extends: .yardlock
+  stage: gate
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  # Exit code 1 = something is missing. The job fails (the MR gate), and because it failed the next stage's
+  # on_failure job files the request. Re-run the pipeline once approvers decided.
+  script:
+    - yardlock-ci.sh diff "$YARDLOCK_GATE_FEED"
+
+yardlock:request:
+  extends: .yardlock
+  stage: request
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: on_failure
+  script:
+    - yardlock-ci.sh request "$YARDLOCK_GATE_FEED"
+    - echo "Approvers decide in the Yardlock UI; re-run the pipeline afterwards."
+  allow_failure: true
+
+install:web:
+  stage: install
+  image: node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
+  id_tokens:
+    YARDLOCK_TOKEN:
+      aud: yardlock
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - cd services/web
+    # Registry and token: see client-config/ (npmrc). An unapproved version fails with 404 + the request link.
+    - |
+      cat > .npmrc <<RC
+      registry=$YARDLOCK_URL/$YARDLOCK_GATE_FEED/npm/
+      //${YARDLOCK_URL#https://}/$YARDLOCK_GATE_FEED/npm/:_authToken=\${YARDLOCK_TOKEN}
+      RC
+    - npm ci --ignore-scripts
+
+install:api:
+  stage: install
+  image: golang:1.24-alpine@sha256:8bee1901f1e530bfb4a7850aa7a479d17ae3a18beb6e09064ed54cfd245b7191
+  id_tokens:
+    YARDLOCK_TOKEN:
+      aud: yardlock
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - cd services/api
+    # GOPROXY/GOAUTH as in docs/clients/go.md of yardlock: module bytes come only from Yardlock. No `,direct`, no
+    # GONOSUMDB: go.sum is still verified by the go command (checksum database proxied through the feed).
+    - export GOPROXY="$YARDLOCK_URL/$YARDLOCK_GATE_FEED/go" GOFLAGS=-mod=mod
+    - |
+      cat > "$HOME/goauth.sh" <<EOF
+      #!/bin/sh
+      printf '$YARDLOCK_URL/\n\nAuthorization: Bearer %s\n\n' "\$YARDLOCK_TOKEN"
+      EOF
+    - chmod 700 "$HOME/goauth.sh" && export GOAUTH="$HOME/goauth.sh"
+    - go mod download && go build ./...
+
+# --- protected main: promotion ---------------------------------------------------------------------------------
+# The pipeline's job JWT carries ref_protected=true only on protected refs, which staging and prod require
+# (require_protected_ref). A promotion whose target-feed policy does not auto-approve (new package, major bump)
+# becomes a request in the target feed (requester = the pipeline); a person in the feed's approver group decides.
+.promote:
+  extends: .yardlock
+  stage: promote
+  rules:
+    - if: $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+yardlock:promote-staging:
+  extends: .promote
+  script:
+    - yardlock-ci.sh promote sandbox staging
+
+yardlock:promote-prod:
+  extends: .promote
+  when: manual                           # run after staging approvers decided; prod approvers then decide the request
+  needs: ["yardlock:promote-staging"]
+  script:
+    - yardlock-ci.sh promote staging prod

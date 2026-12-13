@@ -1,0 +1,39 @@
+
+== Dry run: the plan (nothing is filed)
+Entries: 3
+
+## By format
+
+| Name | Entries |
+|---|---|
+| go | 1 |
+| npm | 2 |
+
+## By feed
+
+| Name | Entries |
+|---|---|
+| staging | 3 |
+
+## Top sources
+
+| Source | Entries |
+|---|---|
+| repo seed-repo/web/package-lock.json | 2 |
+| repo seed-repo/api/go.mod | 1 |
+| repo seed-repo/api/go.sum | 1 |
+
+## Warnings
+
+- seed-repo/api/go.mod: go.mod lists only direct and minimal requirements; request from go.sum for the full module graph
+
+== File the seed request
+request kind:   seed
+target feeds:   staging
+items:          3
+ - go github.com/google/uuid v1.6.0
+ - npm is-number 7.0.0
+ - npm to-regex-range 5.0.1
+no seed gate in this stack's policy: items wait for a staging approver (https://yardlock.example.com/requests/<id>)
+
+OK: plan printed, seed request filed

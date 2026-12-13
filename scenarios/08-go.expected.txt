@@ -1,0 +1,21 @@
+==> alice requests the module (sandbox auto-approves a clean, scanned version)
+--- go build (go.sum is created and verified through the sumdb pass-through)
+go: downloading github.com/google/uuid v1.6.0
+hello from a Yardlock-approved build: cfbff0d1-9375-5685-968c-48ce8b15ae17
+go.sum:
+github.com/google/uuid v1.6.0 h1:<hash>
+github.com/google/uuid v1.6.0/go.mod h1:<hash>
+--- GOSUMDB stayed default: go verifies against sum.golang.org via sandbox/go/sumdb/
+all modules verified
+--- an unapproved version (uuid v1.5.0, never requested) is refused
+go: github.com/google/uuid@v1.5.0: reading https://yardlock.example.com/sandbox/go/github.com/google/uuid/@v/v1.5.0.info: 404 Not Found
+	server response: yardlock: github.com/google/uuid@v1.5.0 is not approved in this feed; request it at https://yardlock.example.com/requests/new?feed=sandbox&format=go&package=github.com%2Fgoogle%2Fuuid&version=v1.5.0
+--- yardlock why
+go github.com/google/uuid v1.5.0
+Version: not in the catalog yet (never requested or fetched)
+
+Feed sandbox: unknown
+  Not approved in this feed, so the feed does not list it.
+  Request it: yardlock request pkg go github.com/google/uuid v1.5.0 --feed sandbox --reason TEXT
+  or open:    https://yardlock.example.com/requests/new?feed=sandbox&format=go&package=github.com%2Fgoogle%2Fuuid&version=v1.5.0
+OK: scenario 8

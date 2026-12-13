@@ -1,0 +1,81 @@
+# Yardlock in GitHub Actions for the Acme Shop demo: the same flow as ci/.gitlab-ci.yml, with a STATIC token.
+#
+# Why a static token: Yardlock accepts GitLab CI job JWTs only. A GitHub Actions OIDC verifier is gap G-VAL-10
+# (https://github.com/BlackWebWolf/yardlock/blob/main/docs/gaps.md), so there is no keyless login, and a GitHub job
+# can never present ref_protected=true. Consequences, all deliberate here:
+#   - YARDLOCK_TOKEN is an API token (ylk_..., entry in the gateway's YARDLOCK_API_TOKENS_FILE with a short
+#     expires_at) of a bot principal in a requester-only group (no approver group). Store it as a repository secret;
+#     rotate it like any credential (docs/runbooks/key-rotation.md, "API tokens"). Pull requests from forks do not
+#     get secrets, so those runs skip the Yardlock steps.
+#   - Promotion into protected feeds is NOT gated by Yardlock for a static token (protected-ref checks apply to
+#     pipelines only). The gate is GitHub's: the promote job runs in an `environment` with required reviewers and
+#     uses a separate token held only by that environment. Prefer a human running `yardlock promote` instead.
+#
+# Repository secrets/variables: secret YARDLOCK_TOKEN, environment secret YARDLOCK_PROMOTE_TOKEN (environment
+# `yardlock-promote`), variable YARDLOCK_URL (https://yardlock.example.com), variable YARDLOCK_CI_IMAGE (your build of
+# ci/Dockerfile.ci, by digest). Not run on GitHub: only linted locally (ci/lint.sh).
+name: yardlock
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  YARDLOCK_URL: ${{ vars.YARDLOCK_URL }}
+  YARDLOCK_GATE_FEED: sandbox
+
+jobs:
+  gate:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ vars.YARDLOCK_CI_IMAGE }}
+    steps:
+      # Pinned by commit SHA (replace with the current SHA of the release you reviewed).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: {persist-credentials: false}
+      - name: Diff the lockfiles against the gate feed
+        id: diff
+        env: {YARDLOCK_TOKEN: "${{ secrets.YARDLOCK_TOKEN }}"}
+        run: yardlock-ci.sh diff "$YARDLOCK_GATE_FEED"
+        continue-on-error: true
+      - name: Request what is missing
+        if: steps.diff.outcome == 'failure'
+        env: {YARDLOCK_TOKEN: "${{ secrets.YARDLOCK_TOKEN }}"}
+        run: yardlock-ci.sh request "$YARDLOCK_GATE_FEED"
+      - name: Fail the check until approved
+        if: steps.diff.outcome == 'failure'
+        run: echo "lockfile entries are not approved yet; see the request link above" && exit 1
+
+  install-web:
+    needs: gate
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    container:
+      image: node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: {persist-credentials: false}
+      - name: npm ci through Yardlock
+        working-directory: services/web
+        env: {YARDLOCK_TOKEN: "${{ secrets.YARDLOCK_TOKEN }}"}
+        run: |
+          printf 'registry=%s/%s/npm/\n//%s/%s/npm/:_authToken=${YARDLOCK_TOKEN}\n' \
+            "$YARDLOCK_URL" "$YARDLOCK_GATE_FEED" "${YARDLOCK_URL#https://}" "$YARDLOCK_GATE_FEED" > .npmrc
+          npm ci --ignore-scripts
+
+  promote-staging:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    environment: yardlock-promote          # required reviewers = the human gate Yardlock cannot enforce here
+    container:
+      image: ${{ vars.YARDLOCK_CI_IMAGE }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: {persist-credentials: false}
+      - name: Promote what sandbox approved into staging
+        env: {YARDLOCK_TOKEN: "${{ secrets.YARDLOCK_PROMOTE_TOKEN }}"}
+        run: yardlock-ci.sh promote sandbox staging

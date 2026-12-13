@@ -1,0 +1,79 @@
+# Approval policy of the Acme Shop demo. Same rules and order as yardlock's examples/policy/standard.yaml (which the
+# local stack loads by default), with a comment on every rule. To use this file instead of the default, start the
+# stack with YARDLOCK_LOCAL_POLICY=$PWD/policy/policy.yaml (needs a restart of gateway and jobs; the demo scenarios
+# pass with either file). Rules are evaluated top to bottom, the first match wins; `default` applies when none does.
+# Auto-approval additionally needs a trusted, all-pass verdict from every required scanner below (F11).
+
+# Which checks must pass before anything is auto-approved, per format. Entries are check kinds or exact check names
+# (https://github.com/BlackWebWolf/yardlock/blob/main/docs/checks.md). No vulnerability check reads terraform
+# providers or raw binaries; a Helm chart is checked for misconfigurations; the images it deploys are oci packages.
+required_scanners:
+  oci: [integrity, vulnerability, eol]
+  npm: [integrity, vulnerability, malware]   # malware = npm-heuristics (install scripts, obfuscation)
+  terraform: [integrity]
+  raw: [integrity]
+  go: [integrity, vulnerability]
+  terraform-module: [integrity]
+  helm: [integrity, misconfiguration]
+
+feeds:
+  prod:
+    # End-of-life OS or runtime findings (eol.*) are a warn elsewhere (-> review); prod rejects them outright.
+    eol: fail
+    # Day-one import (scenario 2): admit `yardlock seed` requests of whoever is in yardlock-seeders, until the date.
+    # Uncomment for the import, remove it afterwards.
+    # seed: {groups: [yardlock-seeders], until: 2027-01-31}
+
+rules:
+  # 1. Any scanner failure is final, in every feed, before any approving rule can match.
+  - id: reject-failed-scan
+    when:
+      scan: {status: [fail]}
+    action: reject
+    reason: a scanner reported fail
+
+  # 2. Sandbox is open: a clean scan (pass, at most medium findings) approves without a human, for 30 days.
+  #    This is why scenario 3/4 start in sandbox or ask staging approvers for review.
+  - id: sandbox-open
+    when:
+      feed: [sandbox]
+      scan: {status: [pass], max_severity: {max: medium}}
+    action: auto-approve
+    expires_in: 30d
+    reason: sandbox has no release-age gate
+
+  # 3. A release younger than the feed's min_release_age waits (scenario 5). `hold` is not a rejection: the item
+  #    becomes decidable again once the version is old enough, and a clean one then falls through to rule 5.
+  - id: hold-young-release
+    when:
+      feed: [staging, prod]
+      age: {max: feed}
+    action: hold
+    reason: younger than the feed release-age gate
+
+  # 4. Seed (scenario 2): a version already in use, past the age gate, clean scan, filed through the seed gate.
+  - id: seed-baseline
+    when:
+      kind: [seed]
+      age: {min: feed}
+      scan: {status: [pass], max_severity: {max: medium}}
+    action: auto-approve
+    reason: admitted seed of a version already in use, past the age gate, clean scan
+
+  # 5. Routine upgrades: patch/minor, stable, past the age gate, clean scan -> no human. A new package or a
+  #    major bump matches nothing here and goes to the default (review by an approver of the feed).
+  - id: patch-minor-clean
+    when:
+      feed: [staging, prod]
+      bump: [patch, minor]
+      prerelease: false
+      age: {min: feed}
+      scan: {status: [pass], max_severity: {max: medium}}
+    action: auto-approve
+    reason: non-major stable release past the age gate with a clean scan
+
+# 6. Everything else (new packages, major bumps, medium+ findings that are not a fail, warn verdicts) needs a decision
+#    from a member of the feed's approver group who did not file the request (scenarios 3, 4).
+default:
+  action: review
+  reason: needs a human decision

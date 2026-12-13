@@ -1,0 +1,38 @@
+# Namespaces opt in with a label naming their feed:  yardlock.example.com/feed=staging
+# Pods there may only run images from  <yardlock host>/<that feed>/...@sha256:<digest>.
+# __YARDLOCK_REGISTRY__ is replaced with the stack host:port by cluster/up.sh.
+# Namespaces without the label (kube-system, kyverno, ...) are not covered; netpol/ and containerd (no fallback)
+# still apply to them.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: images-from-yardlock
+spec:
+  validationFailureAction: Enforce
+  background: false
+  rules:
+    - name: feed-from-namespace-label
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaceSelector:
+                matchExpressions:
+                  - {key: yardlock.example.com/feed, operator: Exists}
+      context:
+        - name: feed
+          apiCall:
+            urlPath: "/api/v1/namespaces/{{ request.namespace }}"
+            jmesPath: 'metadata.labels."yardlock.example.com/feed"'
+      validate:
+        message: >-
+          Images must come from the Yardlock feed named by the namespace label yardlock.example.com/feed
+          (<yardlock host>/<feed>/...) and be pinned by digest (@sha256:...).
+        pattern:
+          spec:
+            =(initContainers):
+              - image: "__YARDLOCK_REGISTRY__/{{ feed }}/*@sha256:*"
+            =(ephemeralContainers):
+              - image: "__YARDLOCK_REGISTRY__/{{ feed }}/*@sha256:*"
+            containers:
+              - image: "__YARDLOCK_REGISTRY__/{{ feed }}/*@sha256:*"

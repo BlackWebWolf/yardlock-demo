@@ -1,0 +1,26 @@
+
+== 1. a dependency is approved and used: alice's pipeline installs it
+REQUEST  ITEMS  FEEDS    STATUS    LINK
+<id>       1      sandbox  scanning  https://yardlock.example.com/requests/<id>
+build 1: npm install <pkg>@<ver> ok (lockfile written)
+
+== 2. incident: the version is reported compromised. alice cannot revoke; dana can
+  refused: yardlock revoke: server returned 403 forbidden: not an approver of feed sandbox
+Revoked npm <pkg>@<ver> (version <id>)
+
+== 3. the next CI run fails: npm ci from the lockfile
+  refused: npm error code E404
+
+== 4. why: explains, with the reason
+npm <pkg> <ver>
+Version: revoked
+Revoked at <date>: INC-1234: maintainer account compromised, malicious release
+
+Feed sandbox: revoked
+  Revoked versions cannot be installed or requested again. Pick another version.
+
+== 5. where-used: who pulled the bad version?
+npm <pkg> <ver>: 1 client since <date>
+
+VERSION  FEED     CLIENT                    PULLS  FIRST       LAST
+<ver>    sandbox  alice@yardlock.localhost  1      <date>  <date>

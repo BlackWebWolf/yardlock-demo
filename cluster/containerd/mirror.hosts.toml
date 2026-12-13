@@ -1,0 +1,9 @@
+# certs.d/<public registry>/hosts.toml (docker.io, ghcr.io, quay.io, registry.k8s.io, gcr.io): the ONLY endpoint is Yardlock.
+# `server` is Yardlock too, not the public registry, so containerd has nothing to fall back to
+# (docs/securing-your-environment.md, section 3). Without a default feed on the gateway such a pull fails with
+# NAME_UNKNOWN; that is the point: use <yardlock host>/<feed>/<image>@sha256:... names.
+server = "https://yardlock.example.com"
+
+[host."https://yardlock.example.com"]
+  capabilities = ["pull", "resolve"]
+  ca = "/etc/containerd/certs.d/yardlock.example.com/ca.crt"

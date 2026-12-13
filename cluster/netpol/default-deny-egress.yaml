@@ -1,0 +1,36 @@
+# Applied to namespaces labelled yardlock.example.com/feed: default-deny egress, then allow DNS and Yardlock only.
+# "yardlock.example.com" is replaced by up.sh in the comments; YARDLOCK_IP is the address the stack is reachable at
+# from the cluster (for local kind: the Docker host, 192.168.5.2 on Docker Desktop). Pods do not pull images
+# (the node's containerd does), so this protects what the workload itself can reach at runtime.
+# kindnet (kind's default CNI) enforces NetworkPolicy in recent kind versions; scenario 12 checks this and says so.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-egress}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-dns}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-yardlock}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: {cidr: __YARDLOCK_IP__/32}
+      ports:
+        - {protocol: TCP, port: 8443}

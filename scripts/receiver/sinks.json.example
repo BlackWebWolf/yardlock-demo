@@ -1,0 +1,9 @@
+[
+  {
+    "name": "demo-receiver",
+    "type": "webhook",
+    "url": "http://host.docker.internal:9477/hook",
+    "secret": "demo-secret-not-for-production",
+    "events": ["request.created", "request.needs_review", "request.decided", "request.completed", "version.revoked"]
+  }
+]

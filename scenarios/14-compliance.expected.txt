@@ -1,0 +1,25 @@
+
+== Who am I
+Subject:      oidc:eve
+Display:      eve@example.com
+Kind:         token
+Groups:       admins,auditors
+Approver of:  -
+
+== SBOM per feed (CycloneDX 1.6)
+sandbox  CycloneDX 1.6: components > 0: True; every component has a purl and a hash: True
+staging  CycloneDX 1.6: components > 0: True; every component has a purl and a hash: True
+prod     CycloneDX 1.6: components > 0: True; every component has a purl and a hash: True
+evidence per component: yardlock:approved_by, yardlock:decision, yardlock:request, yardlock:requested_by, ...
+
+== Changes in sandbox over the last day
+rows > 0: True | kinds seen: approved, rejected
+
+== Audit chain
+audit chain ok
+
+== Anchor the head, then verify the chain against the anchors
+anchored seq <n> as audit-anchors/<file>.json
+audit chain ok: head <n>, <n> anchors, anchored to seq <n>
+
+OK: SBOMs valid, changes reported, audit chain verified against anchors

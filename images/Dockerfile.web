@@ -1,0 +1,27 @@
+# Acme Shop web image. Base image comes from Yardlock (OCI format), pinned by digest.
+# Build: scripts/build-images.sh  (passes the build args below; see client-config/README.md)
+# Docs: https://github.com/BlackWebWolf/yardlock/blob/main/docs/clients/docker.md
+# REGISTRY/FEED name the Yardlock registry and feed; the default is the repo's local-stack placeholder.
+ARG REGISTRY=yardlock.example.com
+ARG FEED=sandbox
+
+FROM ${REGISTRY}/${FEED}/library/node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS build
+WORKDIR /app
+COPY services/web/package.json services/web/package-lock.json ./
+# npm config (registry and token) and the CA bundle arrive as BuildKit secrets, never as a layer or build arg.
+# The lockfile's resolved URLs name registry.npmjs.org; npm rewrites that host to the configured registry.
+RUN --mount=type=secret,id=npmrc,target=/root/.npmrc \
+    --mount=type=secret,id=ca,target=/run/ca.crt \
+    NODE_EXTRA_CA_CERTS=/run/ca.crt npm ci --ignore-scripts
+COPY services/web/tsconfig.json ./
+COPY services/web/src ./src
+RUN npm run build && npm prune --omit=dev --ignore-scripts
+
+FROM ${REGISTRY}/${FEED}/library/node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+USER node
+EXPOSE 3000
+CMD ["node", "dist/server.js"]

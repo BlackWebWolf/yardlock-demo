@@ -1,0 +1,46 @@
+# Feeds of the Acme Shop demo. Superset of the local stack's deploy/local/feeds.yaml (sandbox, staging, prod) plus
+# `adopt`, a shadow-mode feed used by scenario 1 (adoption: everything installs, Yardlock records what enforce would
+# have blocked; `yardlock shadow-report --feed adopt`).
+#
+# How it is applied: the local stack bind-mounts ITS OWN feeds.yaml at a fixed path (not overridable), and
+# `yardlock serve` applies that file at start. `yardlock feeds apply --file -` (run in the gateway container with the
+# file on stdin) updates the database live, but a feed's `mode` is read at start to build the shadow-mode adapters,
+# so adding `adopt` needs a gateway restart. See docs/yardlock-prerequisites.md (agent 4 section).
+feeds:
+  # Day-one adoption feed: shadow mode records, does not block. No approvers needed to read the report, but a
+  # group is required by the schema. Never a promotion target and not in require_protected_ref.
+  adopt:
+    approver_groups: [sandbox-approvers]
+    default_ttl: 30d
+    min_release_age: 0
+    mode: shadow
+    require_protected_ref: false
+
+  # Developer sandbox: no age gate, a clean scan auto-approves (rule sandbox-open), short expiry so experiments
+  # fall out of the catalog. Open to pipelines on any ref.
+  sandbox:
+    approver_groups: [sandbox-approvers]
+    default_ttl: 30d
+    min_release_age: 0
+    mode: enforce
+    require_protected_ref: false
+
+  # Staging: 7-day release-age gate, humans in staging-approvers decide anything the policy does not auto-approve.
+  # promotes_from makes `yardlock promote` take only versions already approved in sandbox. Pipelines may promote or
+  # approve here only from a protected ref.
+  staging:
+    approver_groups: [staging-approvers]
+    default_ttl: 365d
+    min_release_age: 7d
+    promotes_from: sandbox
+    mode: enforce
+    require_protected_ref: true
+
+  # Production: same gate, prod-approvers decide, only versions already approved in staging can be promoted.
+  prod:
+    approver_groups: [prod-approvers]
+    default_ttl: 365d
+    min_release_age: 7d
+    promotes_from: staging
+    mode: enforce
+    require_protected_ref: true

@@ -1,0 +1,36 @@
+
+== 1. alice adds a new dependency; the feed refuses it
+$ npm install <pkg>@<ver>   (registry: <yardlock>/staging/npm/)
+code E404
+404 Not Found - GET https://yardlock.example.com/staging/npm/<pkg> - no approved version of <pkg> in this feed; request it at https://yardlock.example.com/requests/new?feed=staging&format=npm&package=<pkg>
+
+== 2. yardlock why explains and prints the next step
+npm <pkg> <ver>
+Version: discovered
+
+Feed staging: requestable
+  Not approved in this feed, so the feed does not list it.
+  Request it: yardlock request pkg npm <pkg> <ver> --feed staging --reason TEXT
+  or open:    https://yardlock.example.com/requests/new?feed=staging&format=npm&package=<pkg>&version=<ver>
+
+== 3. alice files the request
+REQUEST  ITEMS  FEEDS    STATUS    LINK
+<id>       1      staging  scanning  https://yardlock.example.com/requests/<id>
+npm <pkg> <ver>
+Version: needs review
+
+Feed staging: pending (request <id>)
+  Outcome: needs review
+    - needs a human decision
+    - checked: <per-scanner verdicts>
+  Waiting for a decision: https://yardlock.example.com/requests/<id>
+
+== 4. self-approval is refused
+  refused: yardlock approve: server returned 403 self_approval: requesters cannot decide their own requests
+
+== 5. bob approves
+Request <id>  approved
+
+== 6. the install now works
+added 1 package in 331ms
+installed: node_modules/<pkg>

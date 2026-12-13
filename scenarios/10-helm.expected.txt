@@ -1,0 +1,34 @@
+==> approvals (alice requests; scans run; bob decides if the policy asks for a human)
+--- who decided (yardlock changes: approvals in the feed, by whom)
+approved helm ghcr.io/stefanprodan/charts/podinfo 6.7.1 oidc:bob
+approved helm jetstack/cert-manager v1.19.4 oidc:bob
+--- classic repository alias: helm repo add, search, template
+"jetstack" has been added to your repositories
+...Successfully got an update from the "jetstack" chart repository
+NAME CHART
+jetstack/cert-manager v1.19.4
+cert-manager rendered: 52 objects
+image: "quay.io/jetstack/cert-manager-cainjector:v1.19.4"
+image: "quay.io/jetstack/cert-manager-controller:v1.19.4"
+image: "quay.io/jetstack/cert-manager-startupapicheck:v1.19.4"
+image: "quay.io/jetstack/cert-manager-webhook:v1.19.4"
+--- unapproved chart version (v1.19.3) is not listed
+Error: chart "cert-manager" matching v1.19.3 not found in jetstack index. (try 'helm repo update'): no chart version found for cert-manager-v1.19.3
+helm jetstack/cert-manager v1.19.3
+Version: not in the catalog yet (never requested or fetched)
+
+Feed sandbox: unknown
+  Not approved in this feed, so the feed does not list it.
+--- OCI chart: helm registry login, template
+Login Succeeded
+Pulled: yardlock.example.com/sandbox/ghcr.io/stefanprodan/charts/podinfo:6.7.1
+Digest: sha256:4d5bd3562f0b150bd6cdfdbfb149e7e4ac36e555e25baa1da9f511f4d9fb7391
+podinfo rendered: 5 objects
+image: "ghcr.io/stefanprodan/podinfo:6.7.1"
+image: curlimages/curl:7.69.0
+image: giantswarm/tiny-tools
+image: stefanprodan/grpc_health_probe:v0.3.0
+--- unapproved OCI chart version (6.7.0) is refused
+Error: failed to perform "FetchReference" on source: yardlock.example.com/sandbox/ghcr.io/stefanprodan/charts/podinfo:6.7.0: not found
+--- helm-images / trivy-config scan results for the approved charts
+OK: scenario 10

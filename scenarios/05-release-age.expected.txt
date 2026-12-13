@@ -1,0 +1,31 @@
+picked: <pkg>@<ver>, published within the last 6 days (feeds staging and prod hold releases younger than 7d)
+
+== 1. request it for staging and prod
+REQUEST  ITEMS  FEEDS         STATUS    LINK
+<id>       1      prod,staging  scanning  https://yardlock.example.com/requests/<id>
+
+== 2. the scan passes but the release is held
+npm <pkg> <ver>
+Version: quarantined
+
+Feed staging: pending (request <id>)
+  Outcome: hold until <date>
+    - younger than the feed release-age gate
+    - checked: <per-scanner verdicts>
+  Waiting for a decision: https://yardlock.example.com/requests/<id>
+
+Feed prod: pending (request <id>)
+  Outcome: hold until <date>
+    - younger than the feed release-age gate
+    - checked: <per-scanner verdicts>
+  Waiting for a decision: https://yardlock.example.com/requests/<id>
+
+== 3. not installable in staging
+  refused: npm error code E404
+
+== 4. nobody can waive the hold, and nobody has to wait for a person
+  refused: yardlock approve: server returned 409 conflict: conflict with current state
+rule hold-young-release (staging, prod): age <= feed min_release_age (7d) -> hold, until published + 7d.
+After the gate: the jobs worker re-evaluates the held item at 'hold until'. A patch/minor stable release with a
+clean scan then matches patch-minor-clean and is approved without a human; a new package or a major bump goes
+to review (scenario 3). A release the gate has already passed needs no waiting (scenario 3 and 4 use old versions).

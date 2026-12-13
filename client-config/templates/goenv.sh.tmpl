@@ -1,0 +1,8 @@
+# source this file. https://github.com/BlackWebWolf/yardlock/blob/main/docs/clients/go.md
+# GOPROXY names the feed alone (no ",direct": a refused version must not fall back to the origin).
+# GOSUMDB stays at its default and GONOSUMDB/GOPRIVATE stay unset: go.sum keeps being verified,
+# through the gateway's sumdb pass-through.
+export GOPROXY=@URL@/@FEED@/go
+export GOAUTH=@DIR@/goauth
+export GOFLAGS=-mod=mod
+unset GONOSUMDB GOPRIVATE GONOSUMCHECK GOINSECURE

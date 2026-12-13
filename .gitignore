@@ -1,0 +1,10 @@
+.state/
+.bin/
+node_modules/
+.terraform/
+*.tfstate*
+.terraform.lock.hcl.bak
+/services/api/api
+/services/tools/bin/
+.env
+.claude/

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "yardlock": {
+      "command": "yardlock",
+      "args": ["mcp", "--feed", "prod"],
+      "env": {
+        "YARDLOCK_URL": "https://yardlock.example.com",
+        "YARDLOCK_TOKEN": "${YARDLOCK_TOKEN}"
+      }
+    }
+  }
+}

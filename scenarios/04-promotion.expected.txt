@@ -1,0 +1,41 @@
+
+== 1. sandbox: alice requests a new package; policy approves it (clean scan, no human)
+REQUEST  ITEMS  FEEDS    STATUS    LINK
+<id>       1      sandbox  scanning  https://yardlock.example.com/requests/<id>
+sandbox: approved by policy
+
+== 2. promotes_from is enforced
+carol (prod approver) tries to promote straight to prod, skipping staging:
+  refused: yardlock promote: server returned 409 not_approved: not approved
+alice (a requester, not an approver) tries to promote to staging:
+  refused: yardlock promote: server returned 403 forbidden: not an approver of feed staging
+
+== 3. staging: alice requests it, bob (staging-approvers) decides
+REQUEST  ITEMS  FEEDS    STATUS     LINK
+<id>       1      staging  in review  https://yardlock.example.com/requests/<id>
+  refused: yardlock approve: server returned 403 self_approval: requesters cannot decide their own requests
+  refused: yardlock approve: server returned 403 forbidden: not an approver of feed staging
+Request <id>  approved
+staging: approved by bob
+
+== 4. prod: staged first, then requested for prod; prod approver is carol (bob is not)
+REQUEST  ITEMS  FEEDS  STATUS     LINK
+<id>       1      prod   in review  https://yardlock.example.com/requests/<id>
+  refused: yardlock approve: server returned 403 forbidden: not an approver of feed prod
+Request <id>  approved
+npm <pkg> <ver>
+Version: approved
+
+Feed sandbox: approved
+  Installable now. If the client still refuses, check its registry or mirror points at this feed.
+
+Feed staging: approved
+  Installable now. If the client still refuses, check its registry or mirror points at this feed.
+
+Feed prod: approved
+  Installable now. If the client still refuses, check its registry or mirror points at this feed.
+
+== 5. a promotion is a request: the promoter cannot approve it
+Promotion of version <id> to staging needs review: filed request <id>
+  refused: yardlock approve: server returned 403 self_approval: requesters cannot decide their own requests
+left open for a second staging approver (grace, in the UI)

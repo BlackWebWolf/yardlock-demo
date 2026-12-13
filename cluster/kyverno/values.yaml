@@ -1,0 +1,25 @@
+# Minimal Kyverno: admission controller only. Images come through Yardlock (see cluster/up.sh, which sets
+# image.registry/repository to the Yardlock registry and pins digests via cluster/kyverno/images.env).
+admissionController:
+  replicas: 1
+  container:
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 384Mi}
+backgroundController: {enabled: false}
+cleanupController: {enabled: false}
+reportsController: {enabled: false}
+features:
+  policyReports: {enabled: false}
+  admissionReports: {enabled: false}
+  backgroundScan: {enabled: false}
+grafana: {enabled: false}
+webhooksCleanup: {enabled: false}
+policyReportsCleanup: {enabled: false}
+migrations: {enabled: false}
+crds:
+  migration: {enabled: false}
+test: {sleep: 0}
+config:
+  # keep Kyverno's own namespace and kube-system out of admission
+  excludeKyvernoNamespace: true

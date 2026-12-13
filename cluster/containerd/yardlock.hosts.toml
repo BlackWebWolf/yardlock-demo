@@ -1,0 +1,7 @@
+# certs.d/<yardlock host>/hosts.toml: pulls of images named <yardlock host>/<feed>/... go to the stack.
+# "yardlock.example.com" is replaced with the stack's host:port by cluster/up.sh. The CA is mounted next to this file.
+server = "https://yardlock.example.com"
+
+[host."https://yardlock.example.com"]
+  capabilities = ["pull", "resolve"]
+  ca = "/etc/containerd/certs.d/yardlock.example.com/ca.crt"

@@ -1,0 +1,31 @@
+
+== 0. cluster up (one kind node, containerd mirrors -> Yardlock only, Kyverno)
+node Ready
+policy images-from-yardlock ready=True
+namespace shop-staging feed=staging
+
+== 1. a digest-pinned Yardlock image runs
+$ kubectl -n shop-staging run ok --image=<yardlock>/staging/library/alpine@sha256:<digest>
+pod ok 1/1 Running
+
+== 2. Kyverno rejects images that are not from the feed
+$ kubectl -n shop-staging run hub --image=nginx:1.27-alpine
+Error from server: admission webhook "validate.kyverno.svc-fail" denied the request: 
+feed-from-namespace-label: 'validation error: Images must come from the Yardlock feed named by the namespace label yardlock.example.com/feed (<yardlock host>/<feed>/...) and be pinned by digest (@sha256:...). rule feed-from-namespace-label failed at path /spec/containers/0/image/'
+$ kubectl -n shop-staging run notag --image=<yardlock>/staging/library/alpine:3.20   (no digest)
+  feed-from-namespace-label: 'validation error: Images must come from the Yardlock feed named by the namespace label yardlock.example.com/feed (<yardlock host>/<feed>/...) and be pinned by digest (@sha256:...). rule feed-from-namespace-label failed at path /spec/containers/0/image/'
+$ kubectl -n shop-staging run prodfeed --image=<yardlock>/prod/library/alpine@sha256:...   (other feed)
+  feed-from-namespace-label: 'validation error: Images must come from the Yardlock feed named by the namespace label yardlock.example.com/feed (<yardlock host>/<feed>/...) and be pinned by digest (@sha256:...). rule feed-from-namespace-label failed at path /spec/containers/0/image/'
+
+== 3. admission bypassed (unlabelled namespace): containerd still cannot pull from Docker Hub
+$ kubectl -n demo-bypass run hub --image=docker.io/library/nginx:1.27-alpine
+pod status: ErrImagePull
+$ crictl pull docker.io/library/nginx:1.27-alpine   (on the node)
+GET request to https://yardlock.example.com/v2/token ...: 401 Unauthorized
+containerd contacted only the Yardlock host (no registry-1.docker.io in the error)
+
+== 4. NetworkPolicy: default-deny egress, DNS and Yardlock allowed
+networkpolicy allow-dns
+networkpolicy allow-yardlock
+networkpolicy default-deny-egress
+egress to the internet: BLOCKED

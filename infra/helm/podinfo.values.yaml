@@ -1,0 +1,4 @@
+# podinfo as the OCI chart example (ghcr.io/stefanprodan/charts/podinfo through the Yardlock OCI registry).
+replicaCount: 1
+ui:
+  message: "Acme Shop, via Yardlock"

@@ -1,0 +1,21 @@
+# Acme Shop api image: golang builder, distroless runtime, both from Yardlock and pinned by digest.
+# Docs: https://github.com/BlackWebWolf/yardlock/blob/main/docs/clients/docker.md
+ARG REGISTRY=yardlock.example.com
+ARG FEED=sandbox
+
+FROM ${REGISTRY}/${FEED}/library/golang:1.26-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS build
+WORKDIR /src
+# Go proxy settings arrive as BuildKit secrets (an env file and the GOAUTH helper), not build args.
+# GOPROXY must name the feed alone, with no ",direct" (docs/clients/go.md).
+COPY services/api/go.mod services/api/go.sum ./
+COPY services/api/*.go ./
+RUN --mount=type=secret,id=goenv,target=/run/goenv \
+    --mount=type=secret,id=goauth,target=/run/goauth,mode=0500 \
+    --mount=type=secret,id=ca,target=/run/ca.crt \
+    . /run/goenv && export GOAUTH=/run/goauth SSL_CERT_FILE=/run/ca.crt && \
+    CGO_ENABLED=0 go build -trimpath -o /out/api .
+
+FROM ${REGISTRY}/${FEED}/gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+COPY --from=build /out/api /api
+EXPOSE 8080
+ENTRYPOINT ["/api"]

@@ -1,0 +1,30 @@
+
+== Agent session as dana (feed sandbox): check, then request
+initialize: yardlock protocol 2025-06-18
+server instructions tell the agent to: check before installing, request with a reason, never work around a refusal
+tools: check_lockfile, check_version, get_request, list_approved_versions, request_versions, search_packages, where_used
+
+agent> add npm ms@2.1.2? check first (feed sandbox)
+check_version: not installable
+agent> not approved: request it with a reason, hand the link to the user
+request_versions: filed; request link given to the user
+get_request: the agent can poll the request (1 item)
+
+== Read-only agent: no request tool
+tools: check_lockfile, check_version, get_request, list_approved_versions, search_packages, where_used
+
+== Agent configuration snippet (scenarios/agent/mcp.json.example)
+{
+  "mcpServers": {
+    "yardlock": {
+      "command": "yardlock",
+      "args": ["mcp", "--feed", "prod"],
+      "env": {
+        "YARDLOCK_URL": "https://yardlock.example.com",
+        "YARDLOCK_TOKEN": "${YARDLOCK_TOKEN}"
+      }
+    }
+  }
+}
+
+OK: agent checked, requested with a reason, cannot decide

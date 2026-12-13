@@ -1,0 +1,4 @@
+# cert-manager from the jetstack repository alias (classic index.yaml repository behind Yardlock).
+crds:
+  enabled: true
+replicaCount: 1

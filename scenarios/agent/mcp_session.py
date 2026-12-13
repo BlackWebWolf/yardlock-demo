@@ -54,10 +54,12 @@ need(not any(t in tools for t in ("approve", "reject", "promote", "revoke")), "a
 
 print(f"\nagent> add npm {name}@{version}? check first (feed {feed})")
 c = tool("check_version", format="npm", name=name, version=version, feed=feed)
-print("check_version:", "installable" if c["installable"] else "not installable")
-if not c["installable"]:
+print("check_version:", c["state"], "| installable:", str(c["installable"]).lower(), "| decided:", str(c["decided"]).lower(),
+      "| next_action:", c["next_action"])
+need(c["next_action"] in ("install", "wait_for_decision", "request", "pick_another_version"), f"next_action {c}")
+if c["next_action"] == "request":
     print(f"agent> not approved: request it with a reason, hand the link to the user")
-    r = tool("request_versions", items=[{"format": "npm", "name": name, "version": version}], feeds=[feed],
+    r = tool("request_versions", items=[{"format": "npm", "name": name, "version": version}], feeds=[feed], target=feed,
              reason=f"Demo scenario 15: agent adds {name}@{version} as a dependency of the web service")
     rid = r["id"]
     need(r.get("url", "").endswith(f"/requests/{rid}"), f"no request link in {r}")
@@ -65,9 +67,15 @@ if not c["installable"]:
     g = tool("get_request", id=rid)
     need(g.get("id") == rid and len(g.get("items", [])) == 1, f"get_request {g}")
     print("get_request: the agent can poll the request (1 item)")
+    c2 = tool("check_version", format="npm", name=name, version=version, feed=feed)
+    print("check_version after the request:", c2["state"], "| decided:", str(c2["decided"]).lower(), "| next_action:", c2["next_action"])
+    need(c2["next_action"] in ("wait_for_decision", "install", "pick_another_version"), f"next_action after request {c2}")
     print("RESULT request-filed", rid, file=sys.stderr)
-else:
+elif c["next_action"] == "install":
     print("agent> already approved: install it")
     print("RESULT installable", file=sys.stderr)
+else:
+    print(f"agent> {c['next_action']}: not filing a new request")
+    print("RESULT", c["next_action"], file=sys.stderr)
 p.stdin.close()
 p.wait(timeout=10)

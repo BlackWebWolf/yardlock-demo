@@ -20,9 +20,11 @@ feeds:
   prod:
     # End-of-life OS or runtime findings (eol.*) are a warn elsewhere (-> review); prod rejects them outright.
     eol: fail
-    # Day-one import (scenario 2): admit `yardlock seed` requests of whoever is in yardlock-seeders, until the date.
-    # Uncomment for the import, remove it afterwards.
-    # seed: {groups: [yardlock-seeders], until: 2027-01-31}
+  # Day-one import (scenario 2): `yardlock seed` requests filed by a member of yardlock-seeders (alice in the local
+  # stack) are admitted by the seed gate: clean versions past the release-age gate auto-approve. In a real rollout
+  # add `until: <date>` and remove the gate once the import is done.
+  staging:
+    seed: {groups: [yardlock-seeders]}
 
 rules:
   # 1. Any scanner failure is final, in every feed, before any approving rule can match.

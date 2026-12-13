@@ -5,32 +5,52 @@ feed_state() { # feed_state <format> <name> <version> <feed>  -> approved|pendin
 	as alice yardlock why "$1" "$2" "$3" --feed "$4" --json | python3 -c 'import sys,json; print(json.load(sys.stdin)["feeds"][0]["state"])'
 }
 
+# client_env <persona> <feed>: write the client config with `yardlock setup` (client-config/render.sh) and source its
+# exports (NPM_CONFIG_USERCONFIG, GOPROXY, GOFLAGS, GOAUTH, TF_CLI_CONFIG_FILE, YARDLOCK_TOKEN); sets $CLIENT_DIR.
+client_env() {
+	CLIENT_DIR="$DEMO_STATE/client/$1-$2"
+	"$DEMO_DIR/client-config/render.sh" "$1" "$2" >/dev/null 2>&1
+	. "$CLIENT_DIR/env.sh"
+}
+
+# needs_human <request-id>: true when nothing is scanning any more and at least one item waits for a decision.
+needs_human() {
+	as alice yardlock status "$1" --json | python3 -c '
+import sys, json
+d = json.load(sys.stdin); d = d[0] if isinstance(d, list) else d
+st = [(i.get("outcome") or {}).get("kind") for i in d["items"] if i["status"] == "pending"]
+sys.exit(0 if st and all(k == "needs_review" for k in st) else 1)'
+}
+
 # ensure_approved <format> <name> <version> <feed> [approver]
-# Requests the version as alice if needed, waits for the scan, and has <approver> approve it when the
-# policy sends it to review. Idempotent: returns at once when it is already approved.
+# Requests the version as alice (target = the feed, so the request stops there), waits for the decision with
+# `status --wait --exit-code`, and has <approver> approve it when the policy sends it to review (the reason names
+# the findings: only call this for versions whose review is justified). Idempotent: returns at once when approved.
 ensure_approved() {
-	local fmt=$1 name=$2 ver=$3 feed=$4 approver=${5:-bob} st i rid
+	local fmt=$1 name=$2 ver=$3 feed=$4 approver=${5:-bob} st i rid rc
 	st=$(feed_state "$fmt" "$name" "$ver" "$feed")
 	[ "$st" = approved ] && return 0
-	if [ "$st" = unknown ] || [ "$st" = not_requested ]; then
-		rid=$(as alice yardlock request pkg "$fmt" "$name" "$ver" --feed "$feed" --reason "demo: $fmt $name $ver" | awk 'NR==2{print $1}')
-		echo "$rid" >"$DEMO_STATE/rid-$(echo "$fmt-$name-$ver-$feed" | tr '/:' '__')"
+	case $st in rejected | revoked) die "$fmt $name@$ver is $st in $feed" ;; esac
+	if [ "$st" = pending ]; then
+		rid=$(as alice yardlock why "$fmt" "$name" "$ver" --feed "$feed" --json | python3 -c 'import sys,json; r=json.load(sys.stdin)["feeds"][0]; print(r.get("request_id") or "")')
 	fi
-	for i in $(seq 1 90); do
-		st=$(feed_state "$fmt" "$name" "$ver" "$feed")
-		case $st in
-		approved) return 0 ;;
-		pending)
-			rid=$(as alice yardlock why "$fmt" "$name" "$ver" --feed "$feed" --json | python3 -c 'import sys,json; r=json.load(sys.stdin)["feeds"][0]; print(r.get("request_id") or "")')
-			if [ -n "$rid" ] && as alice yardlock status "$rid" | grep -q 'needs_review'; then
-				log "needs review; $approver approves request $rid"
-				as "$approver" yardlock approve "$rid" --reason "demo: findings reviewed, accepted for the demo" --feed "$feed" >/dev/null || true
-			fi ;;
-		rejected | revoked) die "$fmt $name@$ver is $st in $feed" ;;
+	if [ -z "${rid:-}" ]; then
+		rid=$(as alice yardlock request pkg "$fmt" "$name" "$ver" --feed "$feed" --target "$feed" --reason "demo: $fmt $name $ver" | awk 'NR==2{print $1}')
+	fi
+	echo "$rid" >"$DEMO_STATE/rid-$(echo "$fmt-$name-$ver-$feed" | tr '/:' '__')"
+	for i in $(seq 1 40); do
+		rc=0; as alice yardlock status "$rid" --wait=30s --exit-code >/dev/null 2>&1 || rc=$?
+		case $rc in
+		0) return 0 ;;
+		9) die "$fmt $name@$ver was refused: yardlock status $rid --findings" ;;
+		8) if needs_human "$rid"; then
+			log "request $rid needs a human decision (scan findings: yardlock status $rid --findings); $approver decides"
+			as "$approver" yardlock approve "$rid" --reason "${APPROVE_REASON:-demo: findings reviewed, accepted for the demo}" --feed "$feed" >/dev/null || true
+		fi ;;
+		*) die "status $rid failed (exit $rc)" ;;
 		esac
-		sleep 5
 	done
-	die "$fmt $name@$ver not approved in $feed in time (state: $st)"
+	die "$fmt $name@$ver not approved in $feed in time"
 }
 
 # Replace the stack's host name by yardlock.example.com in captured output (never commit the real one).

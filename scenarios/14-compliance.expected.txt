@@ -13,7 +13,7 @@ prod     CycloneDX 1.6: components > 0: True; every component has a purl and a h
 evidence per component: yardlock:approved_by, yardlock:decision, yardlock:request, yardlock:requested_by, ...
 
 == Changes in sandbox over the last day
-rows > 0: True | kinds seen: approved, rejected
+rows > 0: True | kinds seen: approved, rejected, revoked
 
 == Audit chain
 audit chain ok

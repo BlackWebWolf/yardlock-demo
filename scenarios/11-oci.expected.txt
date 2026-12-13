@@ -1,13 +1,14 @@
 --- what Yardlock approved: a digest (tags are aliases)
-approved digest of busybox:1.37.0 = sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+approved digest of busybox:1.37.0 = sha256:<digest>
 export: oci docker.io/library/busybox sha256:a7dbc319b143... approved, expires 2027-..
 --- pull by digest works (manifest and layers)
 manifest media type: application/vnd.oci.image.index.v1+json entries: 17
 crane pull by digest: ok (2215424 bytes)
+--- no real moved tag here (the gateway answers 502 for upstream.localhost; the local stack sets neither YARDLOCK_UPSTREAM_ALLOW_CIDRS nor YARDLOCK_UPSTREAM_ALLOW_HTTP_HOSTS): a stand-in
 --- a tag whose digest is not approved is refused (what a moved tag looks like)
 Error: fetching manifest yardlock.example.com/sandbox/library/busybox:1.36.1: GET https://yardlock.example.com/v2/sandbox/library/busybox/manifests/1.36.1: MANIFEST_UNKNOWN: manifest not approved in this feed; request it at https://yardlock.example.com/requests/new?feed=sandbox&format=oci&package=docker.io%2Flibrary%2Fbusybox&ve
 --- pulling the unapproved digest directly is refused too
-Error: fetching manifest yardlock.example.com/sandbox/library/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662: GET https://yardlock.example.com/v2/sandbox/library/busyb
+Error: fetching manifest yardlock.example.com/sandbox/library/busybox@sha256:<digest>: GET https://yardlock.example.com/v2/sandbox/library/busyb
 --- yardlock why for the unapproved one
 oci docker.io/library/busybox 1.36.1
 Version: not in the catalog yet (never requested or fetched)

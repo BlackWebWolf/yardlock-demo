@@ -1,0 +1,24 @@
+
+== Is a notification sink configured on the gateway?
+YARDLOCK_NOTIFY_SINKS_FILE is set
+
+== Start the local receiver
+==> receiver started on :9477 (pid 61753)
+
+== A clean package: policy decides, the team hears request.completed
+decided_by: policy
+request.completed received, signature valid
+
+== A vulnerable package: a person must decide, approvers hear request.needs_review
+request.needs_review received, signature valid
+
+== bob (sandbox approver) rejects it: request.decided and request.completed follow
+decided_by: oidc:bob
+
+== Events seen by the receiver for this request
+request.completed (signature_valid=true)
+request.created (signature_valid=true)
+request.decided (signature_valid=true)
+request.needs_review (signature_valid=true)
+
+OK: signed events for needs_review, decided and completed reached the local receiver

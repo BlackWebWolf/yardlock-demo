@@ -9,7 +9,7 @@ Entries: 3
 | go | 1 |
 | npm | 2 |
 
-## By feed
+## By requested feed
 
 | Name | Entries |
 |---|---|
@@ -29,11 +29,13 @@ Entries: 3
 
 == File the seed request
 request kind:   seed
-target feeds:   staging
+target feeds:   sandbox,staging
 items:          3
  - go github.com/google/uuid v1.6.0
  - npm is-number 7.0.0
  - npm to-regex-range 5.0.1
-no seed gate in this stack's policy: items wait for a staging approver (https://yardlock.example.com/requests/<id>)
+3  chain: sandbox approved -> staging approved
+request status: decided
+seed gate admitted the baseline: clean, aged versions auto-approved up to staging
 
-OK: plan printed, seed request filed
+OK: plan printed, seed request filed and decided by the seed gate

@@ -4,7 +4,7 @@
 #
 # What it proves:
 #   1. `terraform init` installs hashicorp/aws and hashicorp/random only from the Yardlock provider mirror
-#      (direct installs excluded), with a .terraformrc generated in .state/ (token never in tracked files).
+#      (direct installs excluded), with a .terraformrc written by `yardlock setup terraform --write` into .state/ (token never in tracked files).
 #   2. The module cloudposse/label/null is resolved through the module registry service of the feed (a `host` block
 #      redirects registry.terraform.io's modules.v1 to Yardlock; the source in the code stays public).
 #   3. validate and plan work offline-of-cloud (fake credentials, no apply, ever).
@@ -25,28 +25,18 @@ ensure_approved terraform hashicorp/random 3.7.2 $FEED
 ensure_approved terraform hashicorp/aws 6.2.0 $FEED
 ensure_approved terraform-module cloudposse/label/null 0.25.0 $FEED
 
-# CLI configuration with the token: generated here, outside the repo, mode 0600 (client-config/ has the template).
-TOKEN=$(token alice)
-umask 077
-cat >"$W/terraformrc" <<RC
-provider_installation {
-  network_mirror { url = "$YARDLOCK_URL/$FEED/terraform/providers/" }
-  direct { exclude = ["*/*"] }   # never fall back to the public registry
-}
-host "registry.terraform.io" {
-  services = { "modules.v1" = "$YARDLOCK_URL/$FEED/terraform-module/v1/" }
-}
-credentials "$YARDLOCK_HOST" { token = "$TOKEN" }
-credentials "registry.terraform.io" { token = "$TOKEN" }
-RC
-export TF_CLI_CONFIG_FILE="$W/terraformrc" TF_DATA_DIR="$W/data" TF_IN_AUTOMATION=1 TF_INPUT=0 TF_PLUGIN_CACHE_DIR=
-export RUN_TOOL_ENV="TF_CLI_CONFIG_FILE TF_DATA_DIR TF_IN_AUTOMATION TF_INPUT"
+# CLI configuration from `yardlock setup terraform --modules --write` (client-config/render.sh): network_mirror for
+# providers, the module registry host block, and the token (in the 0600 file, because the local URL has a port; plus
+# TF_TOKEN_registry_terraform_io for the module registry host). Written to .state/, never tracked.
+client_env alice $FEED
+export TF_DATA_DIR="$W/data" TF_IN_AUTOMATION=1 TF_INPUT=0 TF_PLUGIN_CACHE_DIR=
+export RUN_TOOL_ENV="TF_CLI_CONFIG_FILE TF_DATA_DIR TF_IN_AUTOMATION TF_INPUT TF_TOKEN_registry_terraform_io YARDLOCK_TOKEN"
 rm -rf "$W/data"
 tf() { run_tool "$CLIENTS_IMAGE" terraform "$@"; }
 
 cd "$TF"
 echo "--- terraform init (providers from the mirror, module from the module registry)"
-tf init -no-color -lockfile=readonly | grep -E '^(Initializing|Downloading|- (Installing|Installed|Finding)|Terraform has been)' | sed 's# for label\.\.\.# for label#'
+tf init -no-color -lockfile=readonly | grep -E '^(Initializing|Downloading|- (Installing|Installed|Finding)|Terraform has been)' | sed 's# for label\.\.\.# for label#' | LC_ALL=C sort   # sorted: providers install in parallel, in any order
 tf validate -no-color
 echo "--- installed providers, from the lock file (hashes recorded: zh = archive, h1 = contents)"
 grep -E '^provider|version +=|constraints' .terraform.lock.hcl

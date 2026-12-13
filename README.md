@@ -55,14 +55,14 @@ output below is trimmed; the full text is in the linked `.expected.txt`.
 | 1 | [shadow mode](scenarios/01-shadow-mode.sh) | `scenario-01` | A shadow feed serves unapproved packages, `shadow-report` lists what enforce would block. **Needs stack config, no expected file yet.** |
 | 2 | [seed](scenarios/02-seed.sh) | `scenario-02` | `yardlock seed --repo` prints a plan, then files the baseline as one request. |
 | 3 | [enforce](scenarios/03-enforce.sh) | `scenario-03` | A new npm dependency is refused with a request link, `why` explains, alice requests, bob approves, install works. |
-| 4 | [promotion](scenarios/04-promotion.sh) | `scenario-04` | sandbox to staging to prod; `promotes_from` and self-approval refusals; carol approves prod. |
-| 5 | [release-age gate](scenarios/05-release-age.sh) | `scenario-05` | A release younger than 7 days is held in staging and prod even with a clean scan. |
+| 4 | [promotion](scenarios/04-promotion.sh) | `scenario-04` | A request for prod walks sandbox, staging, prod, each step decided by its own approvers (four-eyes, nothing skipped); `promote` by approvers, `promotes_from` enforced. |
+| 5 | [release-age gate](scenarios/05-release-age.sh) | `scenario-05` | A request for prod passes sandbox, then a release younger than 7 days is held in staging (prod waits behind it) even with a clean scan. |
 | 6 | [vulnerable version](scenarios/06-vulnerable-version.sh) | `scenario-06` | A critical finding is rejected by policy, a high one goes to review. **No expected file yet.** |
 | 7 | [malware heuristics](scenarios/07-malware-heuristics.sh) | `scenario-07` | An npm install script (core-js postinstall) is flagged and needs a person. **No expected file yet.** |
 | 8 | [Go](scenarios/08-go.sh) | `scenario-08` | `go build` via GOPROXY, go.sum verified through the sumdb pass-through, unapproved version refused. |
 | 9 | [Terraform](scenarios/09-terraform.sh) | `scenario-09` | Providers via network mirror, module via registry; unapproved module refused. |
-| 10 | [Helm](scenarios/10-helm.sh) | `scenario-10` | Repo alias and OCI chart; trivy-config findings go to review; images inventoried. |
-| 11 | [OCI](scenarios/11-oci.sh) | `scenario-11` | Approval is of a digest; a tag pointing at an unapproved digest is refused. |
+| 10 | [Helm](scenarios/10-helm.sh) | `scenario-10` | Repo alias and OCI chart; trivy-config findings send both charts to review, bob decides with a reason; `helm-image` findings inventory the images. |
+| 11 | [OCI](scenarios/11-oci.sh) | `scenario-11` | Approval is of a digest; a tag pointing at an unapproved digest is refused (a real moved tag when the stack's upstream registry is usable, else a stand-in). |
 | 12 | [Kubernetes](scenarios/12-kubernetes.sh) | `cluster-test` | Kyverno rejects non-Yardlock images; containerd has no Docker Hub fallback. |
 | 13 | [incident](scenarios/13-incident.sh) | `scenario-13` | dana revokes a version; the next `npm ci` fails; `where-used` lists who pulled it. |
 | 14 | [compliance](scenarios/14-compliance.sh) | `scenario-14` | CycloneDX SBOM per feed, changes, audit chain verified, anchors. |
@@ -86,16 +86,20 @@ Feed staging: requestable
   Request it: yardlock request pkg npm <pkg> <ver> --feed staging --reason TEXT
 ```
 
-Step 4, promotion:
+Step 4, promotion (one request for prod, decided step by step):
 
 ```
-  refused: yardlock promote: server returned 409 not_approved: not approved
-  refused: yardlock promote: server returned 403 forbidden: not an approver of feed staging
+<pkg>@<ver>  sandbox approved > staging in review (staging-approvers) > prod waiting (prod-approvers)
+  refused: yardlock approve: server returned 409 conflict: conflict with current state     (carol, prod before staging)
+  refused: yardlock approve: server returned 403 self_approval: requesters cannot decide their own requests
+<pkg>@<ver>  sandbox approved > staging approved > prod in review (prod-approvers)
+  refused: yardlock promote: server returned 409 not_approved: not approved                (promotes_from)
 ```
 
 Step 5, release age:
 
 ```
+<pkg>@<ver>  sandbox approved > staging held until <date> > prod waiting (prod-approvers)
 Feed staging: pending (request <id>)
   Outcome: hold until <date>
     - younger than the feed release-age gate
@@ -137,11 +141,11 @@ sandbox  CycloneDX 1.6: components > 0: True; every component has a purl and a h
 | `SCOPE.md`, `docs/` | scope of the demo, working conventions, [Yardlock prerequisites and gaps](docs/yardlock-prerequisites.md) |
 | `Makefile` | every step as a target; `make help` lists them |
 | `services/web`, `services/api`, `services/tools` | the app: npm lockfile, Go module, one pinned CLI (jq) via the raw format |
-| `images/` | Dockerfiles with `FROM` the Yardlock registry, pinned by digest |
-| `client-config/` | per-persona, per-feed config for npm, Go, Terraform, Helm, Docker, containerd (`render.sh`) |
+| `images/` | Dockerfiles with `FROM` the Yardlock registry, pinned by digest; `yardlock request <Dockerfile>` requests their base images |
+| `client-config/` | `render.sh`: per-persona, per-feed config written by `yardlock setup` (npm, Go, Terraform; helm, docker, containerd printed); only the demo choices are documented here |
 | `infra/terraform`, `infra/helm` | providers and module via Yardlock; cert-manager and podinfo charts |
 | `cluster/` | one-node kind cluster, containerd mirrors without fallback, Kyverno policy, default-deny egress |
-| `ci/` | GitLab CI, GitHub Actions and the shared `yardlock-ci.sh` (diff, request, promote); `make ci-lint` |
+| `ci/` | GitLab CI, GitHub Actions (OIDC) and the shared `yardlock-ci.sh` (diff, request); `make ci-lint` |
 | `policy/` | `policy.yaml` and `feeds.yaml`, commented rule by rule |
 | `scenarios/` | one script and `.expected.txt` per step, shared libs, fixtures, the MCP session |
 | `scripts/` | `lib.sh` (personas, tokens, CLI), app bootstrap, image build, local webhook receiver |
@@ -150,25 +154,32 @@ sandbox  CycloneDX 1.6: components > 0: True; every component has a purl and a h
 
 - **Developers**: the registry URL points at a feed. An unapproved dependency fails with a link; `yardlock why` says
   what to do. Lockfiles keep public `resolved` URLs, so they work against any Yardlock.
-- **CI**: merge requests run `diff` (fail on unapproved entries) and `request`; protected main runs `promote`.
-  GitLab uses the CI JWT; GitHub Actions uses a static token until GitHub OIDC is supported.
+- **CI**: CI only asks. Merge requests run `diff` (fail on unapproved entries) and `request --target sandbox`;
+  protected main requests what prod lacks and the request walks sandbox, staging and prod. Pipelines cannot promote or
+  decide (403); approvers do. GitLab uses the CI JWT, GitHub Actions its OIDC token (no stored secrets).
 - **Approvers**: decisions come from the web UI or CLI, with scanner findings and the age gate shown; nobody approves
   their own request.
 - **Cluster**: images come from the Yardlock feed of the namespace and are pinned by digest (Kyverno); nodes have no
-  other registry (containerd) and egress is denied except to Yardlock.
+  other registry (containerd, whose credential-less Docker Hub pull gets Yardlock's readable 401 naming the
+  `<host>/<feed>/<repository>` convention) and egress is denied except to Yardlock (NetworkPolicy, shown with and
+  without the policy). Pods pull with an imagePullSecret; scoped anonymous pull for the node network
+  (`YARDLOCK_OCI_ANONYMOUS_PULL_CIDRS`) is the alternative, and `reg.kyverno.io` needs `YARDLOCK_OCI_ENDPOINTS`
+  (see the comments in `cluster/up.sh`).
 
 ## Known limits and Yardlock gaps
 
 Full list with details: [docs/yardlock-prerequisites.md](docs/yardlock-prerequisites.md).
 
-- **Bugs**: `yardlock request <Dockerfile>` fails when `FROM` names the Yardlock host; trivy sometimes fails with
-  `file exists` under concurrent image scans; 400 errors hide the reason (only in the gateway log).
+- **Bugs** (0.3.0 re-run): scan verdicts made before an upgrade are reused, so the 0.3.0 npm-heuristics fixes do not
+  reach versions scanned earlier (their `@types/*` warnings stay until a person decides) and old trivy `error`
+  verdicts stick to a digest; requesting an unchanged lockfile again can stay pending; the local stack cannot use its
+  optional upstream registry. Details in the prerequisites file ("0.3.0 re-run").
 - **Throughput**: one scan worker serialises everything; large provider, Helm and OCI scans delay small requests by
   minutes.
 - **Stack config needed**: shadow feed `adopt` (`YARDLOCK_FEED_MODES`, restart), a notification sink file, a policy seed
-  gate, CI JWT approver groups, a token for grace so promotions can be completed from scripts.
-- **CLI usability**: `why` and `request` exit 0 for pending items (no `--wait`); `status` hides the findings list;
-  no `yardlock setup <format>`; `promote` takes version ids only.
+  gate (0.3.0 stack: the demo's feeds and policy files; CI pipelines need no approver groups any more).
+- **CLI usability** (closed in 0.3.0): `--wait`/`--exit-code`, `status --findings`, `yardlock setup <format>`,
+  `promote --format --package --version`.
 - **Platform**: on macOS, Go, Terraform and Helm ignore `SSL_CERT_FILE`, so scenarios 8 to 10 run those tools in
   containers; Docker builds may need `--network host` (Colima); kind needs the stack host mapped inside the node;
   scenario 11 cannot move a real upstream tag, so it uses a second tag as stand-in; the GitLab pipeline is only

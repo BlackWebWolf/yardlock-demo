@@ -54,7 +54,10 @@ ensure_cli() {
 # stack <compose args...>: docker compose of the local Yardlock stack (yardlock repo's deploy/local).
 stack() {
 	[ "$DEMO_MODE" = local ] || die "this step needs the local stack (run the server-side command where your Yardlock runs)"
-	( . "$YARDLOCK_REPO/deploy/local/lib.sh" && dc "$@" )
+	# The demo's feeds (with the shadow feed `adopt`) and policy replace the stack's defaults (yardlock >= 0.3.0).
+	( export YARDLOCK_LOCAL_FEEDS="${YARDLOCK_LOCAL_FEEDS:-$DEMO_DIR/policy/feeds.yaml}" \
+		YARDLOCK_LOCAL_POLICY="${YARDLOCK_LOCAL_POLICY:-$DEMO_DIR/policy/policy.yaml}"
+	  . "$YARDLOCK_REPO/deploy/local/lib.sh" && dc "$@" )
 }
 # operator <args...>: a server command with the gateway's config (feeds show|apply, shadow-report).
 operator() { stack exec -T gateway /usr/local/bin/yardlock "$@"; }

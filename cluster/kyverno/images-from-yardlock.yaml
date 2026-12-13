@@ -1,6 +1,8 @@
 # Namespaces opt in with a label naming their feed:  yardlock.example.com/feed=staging
 # Pods there may only run images from  <yardlock host>/<that feed>/...@sha256:<digest>.
 # __YARDLOCK_REGISTRY__ is replaced with the stack host:port by cluster/up.sh.
+# Recent Kyverno charts default to reg.kyverno.io; names like <host>/<feed>/reg.kyverno.io/... need the stack's
+# YARDLOCK_OCI_ENDPOINTS=reg.kyverno.io=reg.kyverno.io (this demo uses the ghcr.io/kyverno/* copies instead).
 # Namespaces without the label (kube-system, kyverno, ...) are not covered; netpol/ and containerd (no fallback)
 # still apply to them.
 apiVersion: kyverno.io/v1

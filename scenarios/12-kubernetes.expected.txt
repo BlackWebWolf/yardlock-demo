@@ -23,9 +23,18 @@ pod status: ErrImagePull
 $ crictl pull docker.io/library/nginx:1.27-alpine   (on the node)
 GET request to https://yardlock.example.com/v2/token ...: 401 Unauthorized
 containerd contacted only the Yardlock host (no registry-1.docker.io in the error)
+$ curl https://<yardlock>/v2/library/nginx/manifests/1.27-alpine   (what the node asks, no credentials)
+pulling "library/nginx" needs a Yardlock token: pull images as yardlock.example.com:8443/<feed>/<repository> (e.g. yardlock.example.com:8443/prod/library/nginx) and log in with `docker login yardlock.example.com:8443` (password: an API token or CI job JWT), or give the pod an imagePullSecret
+$ curl https://<yardlock>/v2/token?service=yardlock&scope=repository:library/nginx:pull   (the token request containerd makes)
+credentials required: anonymous pull is disabled; pull images as yardlock.example.com:8443/<feed>/<repository> (e.g. yardlock.example.com:8443/prod/library/nginx) and log in with `docker login yardlock.example.com:8443` (password: an API token or CI job JWT), or give the pod an imagePullSecret
 
-== 4. NetworkPolicy: default-deny egress, DNS and Yardlock allowed
+== 4. NetworkPolicy: the egress block comes from the policy (same pod, same command, with and without it)
 networkpolicy allow-dns
 networkpolicy allow-yardlock
 networkpolicy default-deny-egress
+$ kubectl -n shop-staging exec ok -- wget -T 5 http://example.com   (policies applied)
+egress to the internet: BLOCKED
+$ kubectl -n shop-staging delete networkpolicy --all   (same pod, same command)
+egress to the internet: ALLOWED
+$ kubectl -n shop-staging apply -f netpol/default-deny-egress.yaml   (policies restored)
 egress to the internet: BLOCKED

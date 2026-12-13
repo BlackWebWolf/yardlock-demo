@@ -2,7 +2,8 @@
 # "yardlock.example.com" is replaced by up.sh in the comments; YARDLOCK_IP is the address the stack is reachable at
 # from the cluster (for local kind: the Docker host, 192.168.5.2 on Docker Desktop). Pods do not pull images
 # (the node's containerd does), so this protects what the workload itself can reach at runtime.
-# kindnet (kind's default CNI) enforces NetworkPolicy in recent kind versions; scenario 12 checks this and says so.
+# kindnet (kind's default CNI) enforces NetworkPolicy; scenario 12 step 4 proves the block is this policy's: the same
+# pod and command are blocked with it, allowed with it deleted, blocked again once restored.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: default-deny-egress}

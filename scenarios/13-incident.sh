@@ -13,6 +13,7 @@
 # npm ci succeed from disk without asking Yardlock).
 # The "CI-like run" is `npm ci` from a lockfile in a fresh directory with the same token type a pipeline would use;
 # the real GitLab/GitHub runs are in ci/. (Pod pulls are scenario 12.)
+# Yardlock >= 0.3.0: the request names its target (sandbox), so it does not continue to staging and prod.
 source "$(dirname "${BASH_SOURCE[0]}")/../scripts/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/ci-lib.sh"
 ensure_cli
@@ -22,7 +23,7 @@ export PKG_NAME PKG_VER
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 
 step "1. a dependency is approved and used: alice's pipeline installs it"
-ensure_request "$PKG_NAME" "$PKG_VER" "demo: incident scenario" $FEED
+ensure_request "$PKG_NAME" "$PKG_VER" "demo: incident scenario" $FEED   # target sandbox: the chain stops there
 wait_state "$PKG_NAME" "$PKG_VER" $FEED approved
 npm_project "$WORK/build1" $FEED alice
 (cd "$WORK/build1" && npm install --cache "$WORK/cache1" --save-exact "$PKG_NAME@$PKG_VER" >/dev/null 2>&1) || die "install of the approved package failed"

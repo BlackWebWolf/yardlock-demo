@@ -3,7 +3,7 @@
 ARG REGISTRY=yardlock.example.com
 ARG FEED=sandbox
 
-FROM ${REGISTRY}/${FEED}/library/golang:1.26-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS build
+FROM ${REGISTRY}/${FEED}/library/golang:1.26-alpine3.23@sha256:23f198931d4bd83b4f5a613bd75656257ae8bf832dcbc2db80e1050b5219ca2a AS build
 WORKDIR /src
 # Go proxy settings arrive as BuildKit secrets (an env file and the GOAUTH helper), not build args.
 # GOPROXY must name the feed alone, with no ",direct" (docs/clients/go.md).
@@ -15,7 +15,7 @@ RUN --mount=type=secret,id=goenv,target=/run/goenv \
     . /run/goenv && export GOAUTH=/run/goauth SSL_CERT_FILE=/run/ca.crt && \
     CGO_ENABLED=0 go build -trimpath -o /out/api .
 
-FROM ${REGISTRY}/${FEED}/gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+FROM ${REGISTRY}/${FEED}/gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=build /out/api /api
 EXPOSE 8080
 ENTRYPOINT ["/api"]

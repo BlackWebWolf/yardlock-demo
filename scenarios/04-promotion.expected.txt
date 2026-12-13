@@ -1,28 +1,27 @@
 
-== 1. sandbox: alice requests a new package; policy approves it (clean scan, no human)
-REQUEST  ITEMS  FEEDS    STATUS    LINK
-<id>       1      sandbox  scanning  https://yardlock.example.com/requests/<id>
-sandbox: approved by policy
+== 1. one request for prod: alice names the target, Yardlock walks the chain
+REQUEST  ITEMS  CHAIN                 STATUS    LINK
+<id>      1      sandbox>staging>prod  scanning  https://yardlock.example.com/requests/<id>
+VERSION        CHAIN
+<pkg>@<ver>  sandbox approved > staging in review (staging-approvers) > prod waiting (prod-approvers)
+sandbox was approved by policy; staging waits for staging-approvers; prod has not started.
 
-== 2. promotes_from is enforced
-carol (prod approver) tries to promote straight to prod, skipping staging:
-  refused: yardlock promote: server returned 409 not_approved: not approved
-alice (a requester, not an approver) tries to promote to staging:
-  refused: yardlock promote: server returned 403 forbidden: not an approver of feed staging
-
-== 3. staging: alice requests it, bob (staging-approvers) decides
-REQUEST  ITEMS  FEEDS    STATUS     LINK
-<id>       1      staging  in review  https://yardlock.example.com/requests/<id>
+== 2. no step is skipped, and the requester decides none of them
+  refused: yardlock approve: server returned 409 conflict: conflict with current state
   refused: yardlock approve: server returned 403 self_approval: requesters cannot decide their own requests
   refused: yardlock approve: server returned 403 forbidden: not an approver of feed staging
-Request <id>  approved
-staging: approved by bob
 
-== 4. prod: staged first, then requested for prod; prod approver is carol (bob is not)
-REQUEST  ITEMS  FEEDS  STATUS     LINK
-<id>       1      prod   in review  https://yardlock.example.com/requests/<id>
+== 3. staging: bob decides his step
+Request <id>  in review
+VERSION        CHAIN
+<pkg>@<ver>  sandbox approved > staging approved > prod in review (prod-approvers)
+
+== 4. prod: only now open; bob is not a prod approver, carol is
   refused: yardlock approve: server returned 403 forbidden: not an approver of feed prod
+  refused: yardlock approve: server returned 403 self_approval: requesters cannot decide their own requests
 Request <id>  approved
+VERSION        CHAIN
+<pkg>@<ver>  sandbox approved > staging approved > prod approved
 npm <pkg> <ver>
 Version: approved
 
@@ -35,7 +34,21 @@ Feed staging: approved
 Feed prod: approved
   Installable now. If the client still refuses, check its registry or mirror points at this feed.
 
-== 5. a promotion is a request: the promoter cannot approve it
+== 5. approvers can also promote: package B, feed by feed with 'yardlock promote'
+carol tries to promote B straight to prod (promotes_from is staging):
+  refused: yardlock promote: server returned 409 not_approved: not approved
+alice (a requester, not an approver) tries to promote B to staging:
+  refused: yardlock promote: server returned 403 forbidden: not an approver of feed staging
+
+== 6. a promotion that policy does not auto-approve is a request: the promoter cannot approve it
 Promotion of version <id> to staging needs review: filed request <id>
   refused: yardlock approve: server returned 403 self_approval: requesters cannot decide their own requests
-left open for a second staging approver (grace, in the UI)
+Request <id>  approved
+staging: promoted by bob, approved by grace
+
+== 7. the same for prod: carol promotes, grace approves
+Promotion of version <id> to prod needs review: filed request <id>
+  refused: yardlock approve: server returned 403 self_approval: requesters cannot decide their own requests
+Request <id>  approved
+prod: promoted by carol, approved by grace
+==> scenario 04 OK

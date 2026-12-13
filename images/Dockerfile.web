@@ -5,7 +5,7 @@
 ARG REGISTRY=yardlock.example.com
 ARG FEED=sandbox
 
-FROM ${REGISTRY}/${FEED}/library/node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS build
+FROM ${REGISTRY}/${FEED}/library/node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS build
 WORKDIR /app
 COPY services/web/package.json services/web/package-lock.json ./
 # npm config (registry and token) and the CA bundle arrive as BuildKit secrets, never as a layer or build arg.
@@ -17,7 +17,7 @@ COPY services/web/tsconfig.json ./
 COPY services/web/src ./src
 RUN npm run build && npm prune --omit=dev --ignore-scripts
 
-FROM ${REGISTRY}/${FEED}/library/node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
+FROM ${REGISTRY}/${FEED}/library/node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules

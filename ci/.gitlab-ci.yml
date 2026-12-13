@@ -1,10 +1,16 @@
-# Yardlock in GitLab CI for the Acme Shop demo.
+# Yardlock in GitLab CI for the Acme Shop demo (Yardlock >= 0.3.0): CI only asks, approvers decide.
 #
-#   merge request      yardlock:diff   fails when a lockfile entry is not approved in the gate feed (sandbox)
-#                      yardlock:request files a request for what is missing (only runs when the diff failed)
+#   merge request      yardlock:diff    fails when a lockfile entry is not approved in the gate feed (sandbox)
+#                      yardlock:request files a request for what is missing, target sandbox (only runs when the diff failed)
 #                      install:*        npm ci / go build THROUGH Yardlock: an unapproved version cannot be installed
-#   protected main     yardlock:promote-staging  promotes what sandbox approved (require_protected_ref feed)
-#                      yardlock:promote-prod     same, manual, after staging approvers (bob/grace) decided
+#   protected main     yardlock:request-chain  requests what prod lacks, target prod: the request walks the promotion
+#                      chain sandbox > staging > prod, each feed decided by its own policy and approvers, nothing skipped
+#
+# What a pipeline can and cannot do: it may diff, request, explain (`why`) and read. `promote` and every decision
+# (approve, reject, revoke) return 403 for a pipeline principal, so there is no promote job here. The people in each
+# feed's approver group decide their step in the web UI or with `yardlock approve` / `yardlock promote`, or the feeds
+# file sets `promotion_mode: auto` where promotion needs no person. Four-eyes holds on every step; the GitLab job
+# token's user_email is recorded as an origin requester, so the person who triggered the pipeline cannot approve it.
 #
 # Authentication: GitLab ID tokens. `id_tokens: YARDLOCK_TOKEN: aud: yardlock` makes GitLab put a signed job JWT in
 # $YARDLOCK_TOKEN, which the yardlock CLI and the npm/go clients send as `Authorization: Bearer`. Nothing is stored.
@@ -13,15 +19,15 @@
 #   YARDLOCK_CI_JWT_ISSUER     = https://gitlab.example.com             (your GitLab, https; JWKS at <issuer>/oauth/discovery/keys)
 #   YARDLOCK_CI_JWT_AUDIENCE   = yardlock                               (must equal `aud` below; any string you choose)
 #   YARDLOCK_CI_JWT_NAMESPACES = acme/shop                              (required: project_path must equal or sit below one entry)
-#   YARDLOCK_CI_JWT_GROUPS     = developers,staging-approvers,prod-approvers
-#                                (groups EVERY verified pipeline principal gets. `promote` needs the target feed's
-#                                 approver group (403 "not an approver of feed staging" otherwise), so the promote
-#                                 jobs need staging-approvers / prod-approvers here. Pipelines still cannot decide
-#                                 requests, and the protected-ref rule below keeps MR pipelines out of staging/prod.)
-#   YARDLOCK_REQUIRE_PROTECTED_REF_FEEDS = staging,prod  (default)      (promotion into these feeds needs ref_protected=true)
+#   YARDLOCK_CI_JWT_GROUPS     = developers                             (groups every verified pipeline principal gets. Pipelines never
+#                                                                        approve or promote, so approver groups here would grant nothing)
+#   YARDLOCK_REQUIRE_PROTECTED_REF_FEEDS = staging,prod  (default)      (a request whose chain reaches these feeds needs ref_protected=true)
 # The pipeline principal is `gitlab:project/<project_id>` (stable across renames). The ref_protected claim is true
-# only on protected branches/tags: protect `main` (Settings > Repository > Protected branches) or promotion is
-# refused with 403 protected_ref_required. Feature branches and MRs can still request (they only ask).
+# only on protected branches/tags: protect `main` (Settings > Repository > Protected branches). Protected-ref rules
+# (0.3.0): a pipeline request whose chain reaches a require_protected_ref feed (staging, prod) needs a protected ref,
+# for every request kind, or it gets 403 protected_ref_required. Merge-request pipelines run on unprotected refs, so
+# they request with `--target sandbox` only, which is exactly what yardlock:request does. Without --target a request
+# goes through the chain to prod.
 # Rotating the audience: change YARDLOCK_CI_JWT_AUDIENCE and `aud` below in the same change; no overlap window.
 #
 # CI/CD variables to set in the project (Settings > CI/CD > Variables, not in this file):
@@ -29,9 +35,9 @@
 #   YARDLOCK_CI_IMAGE   your build of ci/Dockerfile.ci, referenced by digest: registry.example.com/platform/yardlock-ci@sha256:<digest>
 # Everything else here is pinned by digest.
 #
-# Checked locally with scripts in ci/README.md (YAML structure + digest pins). It was NOT run on a GitLab instance.
+# Checked locally with `make ci-lint` (YAML structure + digest pins). It was NOT run on a GitLab instance.
 
-stages: [gate, request, install, promote]
+stages: [gate, request, install, chain]
 
 workflow:
   rules:
@@ -68,7 +74,7 @@ yardlock:request:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: on_failure
   script:
-    - yardlock-ci.sh request "$YARDLOCK_GATE_FEED"
+    - yardlock-ci.sh request "$YARDLOCK_GATE_FEED" sandbox   # target sandbox: an MR pipeline is on an unprotected ref
     - echo "Approvers decide in the Yardlock UI; re-run the pipeline afterwards."
   allow_failure: true
 
@@ -111,24 +117,17 @@ install:api:
     - chmod 700 "$HOME/goauth.sh" && export GOAUTH="$HOME/goauth.sh"
     - go mod download && go build ./...
 
-# --- protected main: promotion ---------------------------------------------------------------------------------
-# The pipeline's job JWT carries ref_protected=true only on protected refs, which staging and prod require
-# (require_protected_ref). A promotion whose target-feed policy does not auto-approve (new package, major bump)
-# becomes a request in the target feed (requester = the pipeline); a person in the feed's approver group decides.
-.promote:
+# --- protected main: ask for the whole chain -------------------------------------------------------------------
+# The job JWT carries ref_protected=true only on protected refs, which a request reaching staging or prod requires.
+# The request starts at the head of the chain (sandbox, usually auto-approved) and advances feed by feed: staging's
+# and prod's approvers decide their steps (the release-age gate holds young releases first). The pipeline does not
+# wait by default; set YARDLOCK_WAIT=20m to block on the decision (`request --wait --exit-code`: exit 8 undecided,
+# 9 decided but not installable). The id token lives minutes, so for long waits poll `yardlock status <id> --wait`
+# from a fresh job instead.
+yardlock:request-chain:
   extends: .yardlock
-  stage: promote
+  stage: chain
   rules:
     - if: $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-
-yardlock:promote-staging:
-  extends: .promote
   script:
-    - yardlock-ci.sh promote sandbox staging
-
-yardlock:promote-prod:
-  extends: .promote
-  when: manual                           # run after staging approvers decided; prod approvers then decide the request
-  needs: ["yardlock:promote-staging"]
-  script:
-    - yardlock-ci.sh promote staging prod
+    - yardlock-ci.sh request prod prod

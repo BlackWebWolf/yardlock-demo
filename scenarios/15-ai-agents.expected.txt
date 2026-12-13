@@ -4,11 +4,12 @@ initialize: yardlock protocol 2025-06-18
 server instructions tell the agent to: check before installing, request with a reason, never work around a refusal
 tools: check_lockfile, check_version, get_request, list_approved_versions, request_versions, search_packages, where_used
 
-agent> add npm ms@2.1.2? check first (feed sandbox)
-check_version: not installable
+agent> add npm semver@7.5.1? check first (feed sandbox)
+check_version: requestable | installable: false | decided: true | next_action: request
 agent> not approved: request it with a reason, hand the link to the user
 request_versions: filed; request link given to the user
 get_request: the agent can poll the request (1 item)
+check_version after the request: pending | decided: false | next_action: wait_for_decision
 
 == Read-only agent: no request tool
 tools: check_lockfile, check_version, get_request, list_approved_versions, search_packages, where_used

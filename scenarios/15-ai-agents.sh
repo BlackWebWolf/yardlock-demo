@@ -10,15 +10,22 @@
 # Agent configuration: scenarios/agent/mcp.json.example (.mcp.json for Claude Code; other clients take the same
 # command, args and env); details: https://github.com/BlackWebWolf/yardlock/blob/main/docs/clients/ai-agents.md
 #
-# Prerequisites: none beyond the stack. Versions rotate by run id (a package not yet requested is "requestable").
+# The agent asks for `target` = the feed (0.3.0: without it the request follows the chain to prod). check_version answers
+# with decided and next_action (install, wait_for_decision, request, pick_another_version) since 0.3.0.
+# Prerequisites: none beyond the stack. The version is the first semver one nobody has requested ("requestable").
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 
 
-ver=$(rotate 2.1.0 2.1.1 2.1.2 2.1.3)
+# A version nobody has requested yet (so the agent sees "requestable"): first unknown one of a candidate list.
+pkg=semver ver=""
+for v in 7.5.0 7.5.1 7.5.2 7.5.3 7.5.4 7.6.0 7.6.1 7.6.2 7.6.3 7.3.5 7.3.6 7.3.7 7.3.8 7.7.0 7.7.1 7.7.2; do
+	case $(as dana yardlock why npm "$pkg" "$v" --feed sandbox --json | jget 'd["feeds"][0]["state"]') in unknown | requestable) ver=$v; break ;; esac
+done
+[ -n "$ver" ] || fail "no unrequested $pkg version left; add candidates"
 
 step "Agent session as dana (feed sandbox): check, then request"
-as dana python3 -I "$SCN_DIR/agent/mcp_session.py" ms "$ver" sandbox 2>"$DEMO_STATE/mcp.result" || { cat "$DEMO_STATE/mcp.result" >&2; fail "agent session failed"; }
+as dana python3 -I "$SCN_DIR/agent/mcp_session.py" "$pkg" "$ver" sandbox 2>"$DEMO_STATE/mcp.result" || { cat "$DEMO_STATE/mcp.result" >&2; fail "agent session failed"; }
 grep -q '^RESULT' "$DEMO_STATE/mcp.result" || fail "agent session did not finish"
 
 step "Read-only agent: no request tool"

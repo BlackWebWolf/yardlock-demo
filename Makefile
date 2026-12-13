@@ -9,15 +9,15 @@ help: ## list targets
 .PHONY: apps-bootstrap apps-web apps-api apps-tools apps-images client-config
 apps-bootstrap: ## request deps as alice on sandbox, wait for approval, npm ci + go build + jq + docker build
 	scripts/bootstrap-apps.sh
-apps-web: client-config ## npm ci + build services/web through Yardlock (needs approval, see apps-bootstrap)
-	cd services/web && npm ci --ignore-scripts --userconfig ../../.state/client/alice-sandbox/npmrc && npm run build
-apps-api: client-config ## go build services/api through Yardlock
-	. scripts/lib.sh && cd services/api && . ../../.state/client/alice-sandbox/goenv.sh && go build -o api .
-apps-tools: ## fetch and sha256-verify the pinned jq through the raw format
-	. scripts/lib.sh && YARDLOCK_TOKEN=$$(token alice) services/tools/fetch.sh sandbox
-apps-images: ## docker build both images with Yardlock base images pinned by digest
-	scripts/build-images.sh alice sandbox
-client-config: ## render client config: make client-config PERSONA=alice FEED=sandbox -> .state/client/
+apps-web: ## request + npm ci + build services/web through Yardlock (needs approval, see apps-bootstrap)
+	scripts/bootstrap-apps.sh web
+apps-api: ## request + go build services/api through Yardlock
+	scripts/bootstrap-apps.sh api
+apps-tools: ## request + fetch and sha256-verify the pinned jq through the raw format
+	scripts/bootstrap-apps.sh tools
+apps-images: ## request + docker build both images with Yardlock base images pinned by digest
+	scripts/bootstrap-apps.sh images
+client-config: ## yardlock setup --write for a persona and feed: make client-config PERSONA=alice FEED=sandbox -> .state/client/
 	client-config/render.sh $(or $(PERSONA),alice) $(or $(FEED),sandbox)
 
 ## cluster
@@ -31,7 +31,7 @@ cluster-test: ## scenario 12: Kyverno rejects non-Yardlock images, containerd ha
 
 ## scenarios 1, 2, 6, 7, 14, 15, 16
 .PHONY: scenario-01 scenario-02 scenario-06 scenario-07 scenario-14 scenario-15 scenario-16 scenarios-core receiver-up receiver-down
-scenario-01: ## scenario 1: shadow feed serves everything, shadow-report lists what enforce would block (needs the adopt feed in shadow mode)
+scenario-01: ## scenario 1: shadow feed serves everything, shadow-report lists what enforce would block (feed adopt in shadow mode)
 	scenarios/01-shadow-mode.sh
 scenario-02: ## scenario 2: seed dry run, then file the baseline (seed gate auto-approve needs the policy seed gate)
 	scenarios/02-seed.sh

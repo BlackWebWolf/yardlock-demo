@@ -2,6 +2,10 @@
 # `server` is Yardlock too, not the public registry, so containerd has nothing to fall back to
 # (docs/securing-your-environment.md, section 3). Without a default feed on the gateway such a pull fails with
 # NAME_UNKNOWN; that is the point: use <yardlock host>/<feed>/<image>@sha256:... names.
+# hosts.toml cannot carry credentials, so a node pull arrives without a token. Yardlock >= 0.3.0 answers it with a 401
+# whose message names the <host>/<feed>/<repository> convention and the need for docker login / an imagePullSecret.
+# Alternative for real mirror setups: set YARDLOCK_OCI_DEFAULT_FEED plus scoped anonymous pull for the node network
+# (YARDLOCK_OCI_ANONYMOUS_PULL_CIDRS and _FEEDS), so docker.io names are served from one feed without secrets.
 server = "https://yardlock.example.com"
 
 [host."https://yardlock.example.com"]

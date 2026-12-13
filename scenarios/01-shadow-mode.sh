@@ -6,9 +6,10 @@
 # would have blocked, so the team knows what to seed and request before switching the feed to enforce.
 # Also shows the contrast: the same fetch on the enforce feed (sandbox) is refused.
 #
-# Prerequisites (stack side, see docs/yardlock-prerequisites.md): a feed named by $SHADOW_FEED (default
-# "adopt", defined in policy/feeds.yaml) running in shadow mode: YARDLOCK_FEED_MODES=adopt=shadow on gateway
-# and jobs, then `feeds apply`. Without it this script exits 77.
+# Prerequisites: a feed named by $SHADOW_FEED (default "adopt", defined in policy/feeds.yaml) with `mode: shadow`.
+# Yardlock >= 0.3.0 stores the feed mode in the database: `operator feeds apply --file /dev/stdin < policy/feeds.yaml`
+# (or the stack started with YARDLOCK_LOCAL_FEEDS=policy/feeds.yaml) is enough, no restart. The exit-77 checks below
+# are only guards for a stack without that feed.
 # Versions: any unapproved version works; the report is read over --since 1h, so reruns are fine.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
@@ -17,8 +18,9 @@ feed=${SHADOW_FEED:-adopt}
 pkgs=(is-odd:3.0.1 left-pad:1.3.0 ms:2.1.2)
 
 step "Feeds on this Yardlock"
-operator feeds show | grep -E '^  [a-z]+:$' | tr -d ' :' | tr '\n' ' '; echo
-operator feeds show | grep -q "^  $feed:" || prereq "feed '$feed' is not defined (feeds apply policy/feeds.yaml)"
+shown=$(operator feeds show)
+grep -E '^  [a-z]+:$' <<<"$shown" | tr -d ' :' | tr '\n' ' '; echo
+grep -q "^  $feed:" <<<"$shown" || prereq "feed '$feed' is not defined (feeds apply policy/feeds.yaml)"
 
 fetch() { # <feed> <name> <version>: HTTP status of the npm tarball fetch
 	curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(token alice)" \
@@ -45,7 +47,8 @@ for p in "${pkgs[@]}"; do
 	printf '%s' "$report" | grep -q "\"$n\"" || fail "$n missing from the shadow report"
 	say "would block: npm $n"
 done
-operator shadow-report --feed "$feed" --since 1h --format md | sed -n 1,12p | sed -E 's/^Generated .*/Generated <time>/'
+operator shadow-report --feed "$feed" --since 1h --format md | sed -n '/^| Package/,$p' | grep -E '^\| (Package|npm:(is-odd|left-pad|ms) )' \
+	| sed -E 's/\| [0-9]+ \| [0-9T:Z-]+ \| [0-9T:Z-]+ \|/| <n> | <time> | <time> |/' | LC_ALL=C sort
 
 say
 say "OK: shadow feed served everything, the report names what enforce would block"

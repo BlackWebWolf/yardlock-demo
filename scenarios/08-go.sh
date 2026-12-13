@@ -18,20 +18,15 @@ W=$DEMO_STATE/go-scenario
 { [ ! -d "$W" ] || chmod -R u+w "$W"; }; rm -rf "$W"; mkdir -p "$W/src" "$W/mod"
 cp "$GOFX"/go.mod "$GOFX"/main.go "$W/src/"
 
-log "alice requests the module (sandbox auto-approves a clean, scanned version)"
+log "alice requests the module (--target sandbox; sandbox auto-approves a clean, scanned version)"
 ensure_approved go github.com/google/uuid v1.6.0 $FEED
 
-# GOAUTH program: prints the Authorization header for the gateway (docs/clients/go.md).
-cat >"$W/goauth" <<AUTH
-#!/bin/sh
-printf 'https://$YARDLOCK_HOST/\n\nAuthorization: Bearer %s\n\n' "\$YARDLOCK_TOKEN"
-AUTH
-chmod 700 "$W/goauth"
-export GOAUTH="$W/goauth" GOPROXY="$YARDLOCK_URL/$FEED/go" GOFLAGS=-mod=mod GOMODCACHE="$W/mod" GOPATH="$W/gopath"
+# GOPROXY, GOFLAGS and the GOAUTH helper come from `yardlock setup go` (client-config/render.sh runs it); no ",direct", no GONOSUMDB.
+client_env alice $FEED
+export GOMODCACHE="$W/mod" GOPATH="$W/gopath" GOCACHE="$W/gocache"
 export GOTOOLCHAIN=local GONOSUMDB= GOPRIVATE= GONOSUMCHECK= GOSUMDB=sum.golang.org
-export YARDLOCK_TOKEN; YARDLOCK_TOKEN=$(token alice)
-RUN_TOOL_ENV="GOAUTH GOPROXY GOFLAGS GOMODCACHE GOPATH GOTOOLCHAIN GOSUMDB GONOSUMDB GOPRIVATE YARDLOCK_TOKEN GOCACHE GOFLAGS"
-export GOCACHE="$W/gocache"; mkdir -p "$W/home"
+RUN_TOOL_ENV="GOAUTH GOPROXY GOFLAGS GOMODCACHE GOPATH GOTOOLCHAIN GOSUMDB GONOSUMDB GOPRIVATE YARDLOCK_TOKEN GOCACHE"
+mkdir -p "$W/home"
 
 echo "--- go build (go.sum is created and verified through the sumdb pass-through)"
 (cd "$W/src" && gocmd go build ./... && gocmd go run .)

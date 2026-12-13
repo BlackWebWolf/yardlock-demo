@@ -1,4 +1,4 @@
-==> alice requests the module (sandbox auto-approves a clean, scanned version)
+==> alice requests the module (--target sandbox; sandbox auto-approves a clean, scanned version)
 --- go build (go.sum is created and verified through the sumdb pass-through)
 go: downloading github.com/google/uuid v1.6.0
 hello from a Yardlock-approved build: cfbff0d1-9375-5685-968c-48ce8b15ae17
@@ -16,6 +16,7 @@ Version: not in the catalog yet (never requested or fetched)
 
 Feed sandbox: unknown
   Not approved in this feed, so the feed does not list it.
-  Request it: yardlock request pkg go github.com/google/uuid v1.5.0 --feed sandbox --reason TEXT
+  Request it: yardlock request pkg go github.com/google/uuid v1.5.0 --target sandbox --reason TEXT
+              (it is decided feed by feed along the promotion chain up to that feed)
   or open:    https://yardlock.example.com/requests/new?feed=sandbox&format=go&package=github.com%2Fgoogle%2Fuuid&version=v1.5.0
 OK: scenario 8

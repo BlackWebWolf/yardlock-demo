@@ -1,34 +1,44 @@
-==> approvals (alice requests; scans run; bob decides if the policy asks for a human)
---- who decided (yardlock changes: approvals in the feed, by whom)
-approved helm ghcr.io/stefanprodan/charts/podinfo 6.7.1 oidc:bob
-approved helm jetstack/cert-manager v1.19.4 oidc:bob
+==> approvals (alice requests with --target sandbox; scans run; the policy sends both charts to review; bob decides)
+--- jetstack/cert-manager v1.21.3: review path (request <id>)
+trivy-config findings by severity: {'critical': 8, 'high': 2, 'low': 18, 'medium': 6}
+top rules: KSV-0041 Manage secrets, KSV-0056 Manage Kubernetes networking, KSV-0114 Manage webhookconfigurations
+helm-images inventory: acmesolver.image=cert-manager-acmesolver:v1.21.3, cainjector.image=cert-manager-cainjector:v1.21.3, image=cert-manager-controller:v1.21.3, startupapicheck.image=cert-manager-startupapicheck:v1.21.3, webhook.image=cert-manager-webhook:v1.21.3
+decision: oidc:bob approve in sandbox - operator chart: RBAC on secrets and webhook configurations (trivy-config KSV-0041, KSV-0114) is what
+--- ghcr.io/stefanprodan/charts/podinfo 6.11.0: review path (request <id>)
+trivy-config findings by severity: {'high': 3, 'low': 8, 'medium': 4}
+top rules: KSV-0014 Root file system is not read-only, KSV-0118 Default security context configured
+helm-images inventory: image=ghcr.io/stefanprodan/podinfo:6.11.0
+decision: oidc:bob approve in sandbox - sample app chart, sandbox only: findings are the chart's default security context (KSV-0014, KSV-011
 --- classic repository alias: helm repo add, search, template
 "jetstack" has been added to your repositories
 ...Successfully got an update from the "jetstack" chart repository
 NAME CHART
-jetstack/cert-manager v1.19.4
-cert-manager rendered: 52 objects
-image: "quay.io/jetstack/cert-manager-cainjector:v1.19.4"
-image: "quay.io/jetstack/cert-manager-controller:v1.19.4"
-image: "quay.io/jetstack/cert-manager-startupapicheck:v1.19.4"
-image: "quay.io/jetstack/cert-manager-webhook:v1.19.4"
---- unapproved chart version (v1.19.3) is not listed
-Error: chart "cert-manager" matching v1.19.3 not found in jetstack index. (try 'helm repo update'): no chart version found for cert-manager-v1.19.3
-helm jetstack/cert-manager v1.19.3
+jetstack/cert-manager v1.21.3
+cert-manager rendered: 50 objects
+image: "quay.io/jetstack/cert-manager-cainjector:v1.21.3"
+image: "quay.io/jetstack/cert-manager-controller:v1.21.3"
+image: "quay.io/jetstack/cert-manager-startupapicheck:v1.21.3"
+image: "quay.io/jetstack/cert-manager-webhook:v1.21.3"
+--- unapproved chart version (v1.21.1) is not listed
+Error: chart "cert-manager" matching v1.21.1 not found in jetstack index. (try 'helm repo update'): no chart version found for cert-manager-v1.21.1
+helm jetstack/cert-manager v1.21.1
 Version: not in the catalog yet (never requested or fetched)
 
 Feed sandbox: unknown
   Not approved in this feed, so the feed does not list it.
 --- OCI chart: helm registry login, template
 Login Succeeded
-Pulled: yardlock.example.com/sandbox/ghcr.io/stefanprodan/charts/podinfo:6.7.1
-Digest: sha256:4d5bd3562f0b150bd6cdfdbfb149e7e4ac36e555e25baa1da9f511f4d9fb7391
+Pulled: yardlock.example.com/sandbox/ghcr.io/stefanprodan/charts/podinfo:6.11.0
+Digest: sha256:<digest>
 podinfo rendered: 5 objects
-image: "ghcr.io/stefanprodan/podinfo:6.7.1"
+image: "ghcr.io/stefanprodan/podinfo:6.11.0"
 image: curlimages/curl:7.69.0
 image: giantswarm/tiny-tools
 image: stefanprodan/grpc_health_probe:v0.3.0
---- unapproved OCI chart version (6.7.0) is refused
-Error: failed to perform "FetchReference" on source: yardlock.example.com/sandbox/ghcr.io/stefanprodan/charts/podinfo:6.7.0: not found
---- helm-images / trivy-config scan results for the approved charts
+--- unapproved OCI chart version (6.10.2) is refused
+Error: failed to perform "FetchReference" on source: yardlock.example.com/sandbox/ghcr.io/stefanprodan/charts/podinfo:6.10.2: not found
+--- the images the charts reference are not approved by approving the charts
+oci quay.io/jetstack/cert-manager-controller v1.21.3
+Version: not in the catalog yet (never requested or fetched)
+
 OK: scenario 10

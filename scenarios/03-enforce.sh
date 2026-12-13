@@ -6,6 +6,8 @@
 #   - an unapproved package cannot be installed through an enforcing feed (404 + request link in npm's output);
 #   - `yardlock why` names the state and the exact next step;
 #   - the requester cannot approve her own request (403 self_approval), a staging approver can;
+#   - a request names where it stops (`--target staging`): without --target a 0.3.0 request goes through the chain to
+#     prod. Sandbox approves the clean version by policy, then the staging step waits for a staging approver;
 #   - an item that no auto rule matches goes to a human (default: review), after a clean scan.
 # Idempotent: the package is the first entry of POOL_03 (ci-lib.sh) that Yardlock has never seen, so every run uses
 # a fresh package; the stack is not reset. Pool exhausted -> the script says so and fails.
@@ -27,19 +29,21 @@ printf '%s\n' "$out" | grep -q 'requests/new' || die "npm output has no request 
 step "2. yardlock why explains and prints the next step"
 show as alice yardlock why npm "$PKG_NAME" "$PKG_VER" --feed $FEED
 
-step "3. alice files the request"
+step "3. alice files the request: target staging, so it walks sandbox > staging and stops there"
 ensure_request "$PKG_NAME" "$PKG_VER" "demo: new dependency for acme-shop-web" $FEED
 RID=$(request_id "$PKG_NAME" "$PKG_VER" $FEED)
 [ -n "$RID" ] || die "no request id"
-wait_review "$RID"
+wait_step "$RID" $FEED in_review
+show_chain "$RID"
 show as alice yardlock why npm "$PKG_NAME" "$PKG_VER" --feed $FEED
 
 step "4. self-approval is refused"
-expect_fail "alice approving her own request" 'self_approval' as alice yardlock approve "$RID" --reason "looks fine to me"
+expect_fail "alice approving her own request" 'self_approval' as alice yardlock approve "$RID" --feed $FEED --reason "looks fine to me"
 
-step "5. bob approves"
-as bob yardlock approve "$RID" --reason "reviewed: maintained, no install scripts, clean scan" | sed -n 1p | redact
+step "5. bob (staging-approvers) approves the staging step"
+as bob yardlock approve "$RID" --feed $FEED --reason "reviewed: maintained, no install scripts, clean scan" | sed -n 1p | redact
 wait_state "$PKG_NAME" "$PKG_VER" $FEED approved 60
+show_chain "$RID"
 
 step "6. the install now works"
 (cd "$WORK" && npm install "$PKG_NAME@$PKG_VER" 2>&1 | tail -1) | redact

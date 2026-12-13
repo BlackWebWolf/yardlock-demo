@@ -10,27 +10,34 @@ Version: discovered
 
 Feed staging: requestable
   Not approved in this feed, so the feed does not list it.
-  Request it: yardlock request pkg npm <pkg> <ver> --feed staging --reason TEXT
+  Request it: yardlock request pkg npm <pkg> <ver> --target staging --reason TEXT
+              (it is decided feed by feed along the promotion chain up to that feed)
   or open:    https://yardlock.example.com/requests/new?feed=staging&format=npm&package=<pkg>&version=<ver>
 
-== 3. alice files the request
-REQUEST  ITEMS  FEEDS    STATUS    LINK
-<id>       1      staging  scanning  https://yardlock.example.com/requests/<id>
+== 3. alice files the request: target staging, so it walks sandbox > staging and stops there
+REQUEST  ITEMS  CHAIN            STATUS    LINK
+<id>      1      sandbox>staging  scanning  https://yardlock.example.com/requests/<id>
+VERSION           CHAIN
+<pkg>@<ver>  sandbox approved > staging in review (staging-approvers)
 npm <pkg> <ver>
-Version: needs review
+Version: approved
 
 Feed staging: pending (request <id>)
   Outcome: needs review
     - needs a human decision
     - checked: <per-scanner verdicts>
+  Chain: sandbox approved > staging in review (staging-approvers)
   Waiting for a decision: https://yardlock.example.com/requests/<id>
 
 == 4. self-approval is refused
   refused: yardlock approve: server returned 403 self_approval: requesters cannot decide their own requests
 
-== 5. bob approves
+== 5. bob (staging-approvers) approves the staging step
 Request <id>  approved
+VERSION           CHAIN
+<pkg>@<ver>  sandbox approved > staging approved
 
 == 6. the install now works
-added 1 package in 331ms
+added 1 package in 606ms
 installed: node_modules/<pkg>
+==> scenario 03 OK

@@ -1,0 +1,30 @@
+
+== Critical finding: npm minimist@0.0.8 into sandbox
+request outcome: rejected
+policy rule:    reject-failed-scan
+scan verdict: fail | checks: integrity=pass, npm-heuristics=pass, trivy=fail, osv=fail
+findings: critical=2, medium=2
+example: <finding id>
+findings (yardlock status --findings, 0.3.0):
+ - CVE-2020-7598 medium
+ - CVE-2021-44906 critical
+ - GHSA-vh95-rmgr-6w4m medium
+ - GHSA-xvch-5gv4-984h critical
+web UI: https://yardlock.example.com/requests/<id> (request page, Scans card lists every finding)
+
+== Why is it not installable?
+npm minimist 0.0.8
+Version: rejected
+  Outcome: reject
+    - a scanner reported fail
+    - checked: integrity=pass, npm-heuristics=pass, osv=fail, trivy=fail; required: integrity (by integrity), vulnerability (by osv, trivy), malware (by npm-heuristics)
+
+== High finding: npm lodash@4.17.20 into sandbox
+request outcome: in_review
+item state:     needs_review
+scan verdict: warn | checks: integrity=pass, npm-heuristics=pass, trivy=warn, osv=warn
+findings: high=4, medium=6
+example: <finding id>
+A person decides in the web UI (https://yardlock.example.com/requests/<id>); the requester cannot.
+
+OK: critical -> rejected by policy, high -> held for review

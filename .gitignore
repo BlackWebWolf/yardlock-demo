@@ -8,3 +8,4 @@ node_modules/
 /services/tools/bin/
 .env
 .claude/
+/services/web/dist/

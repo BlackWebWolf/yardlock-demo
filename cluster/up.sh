@@ -4,6 +4,20 @@
 #     the stack's CA is mounted into the node; the stack's host name is mapped to the Docker host.
 #   - Kyverno (admission controller only), its images pulled through Yardlock (feed staging), and the policy
 #     images-from-yardlock; namespace shop-staging (feed=staging) with default-deny egress.
+# Yardlock 0.3.0 notes:
+#   - Requests name the chain end with --target (here staging); `--feed X` alone would go to prod.
+#   - Kyverno charts default to reg.kyverno.io; this demo pulls the same images as ghcr.io/kyverno/* (no stack
+#     setting). To use reg.kyverno.io instead, the stack needs YARDLOCK_OCI_ENDPOINTS=reg.kyverno.io=reg.kyverno.io
+#     and the chart's image.registry becomes <host>/staging/reg.kyverno.io.
+#   - Pods authenticate with an imagePullSecret (alice's token, below). Alternative that needs no secret: scoped
+#     anonymous pull for the kind network on the stack, YARDLOCK_OCI_ANONYMOUS_PULL_CIDRS=<kind subnet, see
+#     `docker network inspect kind`> with YARDLOCK_OCI_ANONYMOUS_PULL_FEEDS=staging (docs/configuration.md); that
+#     also lets containerd mirrors (no credentials) pull. Not applied here: it is a stack setting, and the demo shows
+#     the credential-less 401 in scenario 12 step 3. Behind Docker Desktop/colima the gateway sees the VM's NAT
+#     address as the peer, so check which address it logs before choosing the CIDR.
+#   - kind has no extraHosts: step 3 maps the stack host to host.docker.internal inside the node (runbook
+#     docs/runbooks/local.md, "Containers, builds and kind reaching the stack"); repeat after a node restart.
+#     That is done by hand per node because the stack's port is published on the host only.
 # Idempotent. Only touches the kind cluster named yardlock-demo.
 source "$(dirname "$0")/../scripts/lib.sh"
 ensure_cli
@@ -49,7 +63,7 @@ ensure_image() { # <ref with @digest>: request it in the feed (unless pending/ap
 	if [ -z "$id" ]; then
 		log "requesting $ref in $FEED"
 		printf 'FROM %s\n' "$ref" >"$W/Dockerfile.req"
-		id=$(as alice yardlock request "$W/Dockerfile.req" --feed $FEED --reason "demo cluster image" --json | jq -r '.[0].id')
+		id=$(as alice yardlock request "$W/Dockerfile.req" --feed $FEED --target $FEED --reason "demo cluster image" --json | jq -r '.[0].id')
 	fi
 	log "waiting for the scan of $ref (request $id; the first scan of a large multi-arch image can take minutes)"
 	for _ in $(seq 1 180); do

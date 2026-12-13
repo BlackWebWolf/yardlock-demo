@@ -1,8 +1,0 @@
-#!/bin/sh
-# https://github.com/BlackWebWolf/yardlock/blob/main/docs/clients/helm.md
-# Classic repo alias (operator-configured; the local stack has "jetstack"); OCI charts need `helm registry login`.
-set -eu
-dir=$(cd "$(dirname "$0")" && pwd)
-helm repo add "${1:-jetstack}" "@URL@/@FEED@/helm/${1:-jetstack}" --username token --password "$(cat "$dir/token")" \
-  --ca-file "${YARDLOCK_CA:-}" --force-update
-printf '%s\n' "$(cat "$dir/token")" | helm registry login @HOST@ --username token --password-stdin ${YARDLOCK_CA:+--ca-file "$YARDLOCK_CA"}

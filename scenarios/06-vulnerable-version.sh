@@ -7,9 +7,15 @@
 # Findings are shown by `yardlock status` and, in the web UI, on the request page (Scans card, link printed below).
 #
 # Prerequisites: stack with the osv/trivy checks and the standard policy (the local stack default).
+# Requests use --target sandbox (0.3.0: --feed alone goes through the chain to prod). A second run files a new
+# request for a version already in review; since 0.3.0 it joins that review instead of hanging.
 # Versions: fixed (the finding is a property of the version); each run files a new request, nothing else changes.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+
+# req_to <persona> <feed> <name> <version> <reason>: request an npm version in <feed> only (--target: stop there,
+# since yardlock 0.3.0 `--feed X` alone follows the promotion chain up to prod).
+req_to() { as "$1" yardlock request pkg npm "$3" "$4" --feed "$2" --target "$2" --reason "$5" --json | jget 'd[0]["id"]'; }
 
 summarize() { # <status-json>: one line per severity of the combined scan
 	python3 -I -c '
@@ -21,22 +27,24 @@ print("example:", sorted(set(f["id"] for f in s["findings"]))[0])' <<<"$1"
 }
 
 step "Critical finding: npm minimist@0.0.8 into sandbox"
-id=$(req_id alice npm minimist 0.0.8 sandbox "demo scenario 6: vulnerable version, expect reject")
+id=$(req_to alice sandbox minimist 0.0.8 "demo scenario 6: vulnerable version, expect reject")
 st=$(wait_decided alice "$id")
-say "request status: $(jget 'd["status"]' <<<"$st")"
+say "request outcome: $(jget 'd["outcome_summary"]["state"]' <<<"$st")"
 say "policy rule:    $(jget 'd["items"][0]["outcome"]["rule_ids"][0]' <<<"$st")"
 summarize "$st" | sed -E 's/^example: .*/example: <finding id>/'
-[ "$(jget 'd["status"]' <<<"$st")" = rejected ] || fail "expected the critical version to be rejected"
+[ "$(jget 'd["outcome_summary"]["state"]' <<<"$st")" = rejected ] || fail "expected the critical version to be rejected"
 [ "$(jget 'd["items"][0]["outcome"]["rule_ids"][0]' <<<"$st")" = reject-failed-scan ] || fail "expected rule reject-failed-scan"
+say "findings (yardlock status --findings, 0.3.0):"
+as alice yardlock status "$id" --findings | sed -n '/^FINDING IN/,$p' | tail -n +2 | awk -F'  +' '{print " -", $3, $4}' | sort -u
 say "web UI: $(jget 'd["id"]' <<<"$st" | sed "s#^#$YARDLOCK_URL/requests/#") (request page, Scans card lists every finding)"
 
 step "Why is it not installable?"
-as alice yardlock why npm minimist 0.0.8 --feed sandbox | sed -n 1,6p || true
+as alice yardlock why npm minimist 0.0.8 --feed sandbox | grep -E '^(npm|Version:|  Outcome|    - )' || true
 
 step "High finding: npm lodash@4.17.20 into sandbox"
-id=$(req_id alice npm lodash 4.17.20 sandbox "demo scenario 6: vulnerable version, expect review")
+id=$(req_to alice sandbox lodash 4.17.20 "demo scenario 6: vulnerable version, expect review")
 st=$(wait_decided alice "$id")
-say "request status: $(jget 'd["status"]' <<<"$st")"
+say "request outcome: $(jget 'd["outcome_summary"]["state"]' <<<"$st")"
 say "item state:     $(jget 'd["items"][0]["outcome"]["kind"]' <<<"$st")"
 summarize "$st" | sed -E 's/^example: .*/example: <finding id>/'
 [ "$(jget 'd["items"][0]["outcome"]["kind"]' <<<"$st")" = needs_review ] || fail "expected needs_review for the high finding"

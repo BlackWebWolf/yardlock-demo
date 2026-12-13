@@ -1,7 +1,7 @@
 
 == 1. a dependency is approved and used: alice's pipeline installs it
-REQUEST  ITEMS  FEEDS    STATUS    LINK
-<id>       1      sandbox  scanning  https://yardlock.example.com/requests/<id>
+REQUEST  ITEMS  CHAIN    STATUS    LINK
+<id>      1      sandbox  scanning  https://yardlock.example.com/requests/<id>
 build 1: npm install <pkg>@<ver> ok (lockfile written)
 
 == 2. incident: the version is reported compromised. alice cannot revoke; dana can
@@ -24,3 +24,4 @@ npm <pkg> <ver>: 1 client since <date>
 
 VERSION  FEED     CLIENT                    PULLS  FIRST       LAST
 <ver>    sandbox  alice@yardlock.localhost  1      <date>  <date>
+==> scenario 13 OK

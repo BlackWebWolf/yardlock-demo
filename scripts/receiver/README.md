@@ -10,5 +10,12 @@ scripts/receiver/receiver.sh start      # :9477, events in .state/receiver/event
 scripts/receiver/receiver.sh stop
 ```
 
-Point the Yardlock gateway and jobs worker at it with `sinks.json.example` (the sinks file is server
-configuration: `YARDLOCK_NOTIFY_SINKS_FILE`, see docs/yardlock-prerequisites.md for the local-stack wiring).
+Point the Yardlock gateway and jobs worker at it with `sinks.json.example`. The sinks file is server configuration
+(`YARDLOCK_NOTIFY_SINKS_FILE`); the local stack (yardlock >= 0.3.0) mounts `.state/sinks.json` of its state directory
+for this, with `host.docker.internal` mapped to the host:
+
+```sh
+cp scripts/receiver/sinks.json.example ../yardlock/deploy/local/.state/sinks.json   # then make local-up
+```
+
+`scripts/receiver/receiver.sh start|stop|status|clear`; scenario 16 starts it and stops it when done.

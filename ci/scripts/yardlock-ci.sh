@@ -1,21 +1,19 @@
 #!/bin/sh
 # Shared by ci/.gitlab-ci.yml and ci/github-actions/yardlock.yml. POSIX sh + the yardlock CLI + jq.
+# CI only asks (Yardlock >= 0.3.0): a pipeline may diff, request, explain and read. It never promotes or decides:
+# approvers (people, or promotion_mode: auto in the feeds file) move a request along its promotion chain.
 #
-#   yardlock-ci.sh diff    FEED            fail when a lockfile entry is not approved in FEED (merge request gate)
-#   yardlock-ci.sh request FEED            file one request for every lockfile entry missing from FEED
-#   yardlock-ci.sh promote FROM TO         promote every entry approved in FROM but not in TO (protected branch only)
+#   yardlock-ci.sh diff    FEED          fail when a lockfile entry is not approved in FEED (merge request gate)
+#   yardlock-ci.sh request FEED TARGET   request every lockfile entry FEED lacks, up to TARGET (sandbox: merge
+#                                        requests; prod: protected branch, through the chain sandbox>staging>prod)
 #
-# Environment: YARDLOCK_URL, YARDLOCK_TOKEN (GitLab: the job's id_token; GitHub: a static secret, see README), and
-# LOCKFILES (space separated; default: the demo's two lockfiles).
+# Environment: YARDLOCK_URL, YARDLOCK_TOKEN (GitLab: the job's id_token; GitHub: the OIDC token, see the workflow),
+# LOCKFILES (space separated; default: the demo's two lockfiles), YARDLOCK_WAIT (e.g. 20m: `request` then waits
+# for the decision and exits 8/9 while undecided/not installable).
 set -eu
 LOCKFILES=${LOCKFILES:-"services/web/package-lock.json services/api/go.sum"}
-cmd=${1:?usage: yardlock-ci.sh diff|request|promote ...}
-
-missing() { # missing FEED -> "format<TAB>name<TAB>version" per entry not approved in FEED (pending counts as missing)
-	for f in $LOCKFILES; do
-		yardlock diff "$f" --feed "$1" --json | jq -r '.entries[] | select(.status != "approved") | [.format,.package,.version] | @tsv' || true
-	done
-}
+cmd=${1:?usage: yardlock-ci.sh diff|request ...}
+run_url=${CI_PIPELINE_URL:-${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-}}
 
 case "$cmd" in
 diff)
@@ -27,23 +25,19 @@ diff)
 	exit $rc
 	;;
 request)
+	feed=${2:?usage: yardlock-ci.sh request FEED TARGET} target=${3:?usage: yardlock-ci.sh request FEED TARGET}
+	wait=""
+	[ -z "${YARDLOCK_WAIT:-}" ] || wait="--wait=$YARDLOCK_WAIT --exit-code"
+	rc=0
 	for f in $LOCKFILES; do
-		n=$(yardlock diff "$f" --feed "$2" --json | jq '[.entries[] | select(.status == "missing")] | length')
-		if [ "$n" -eq 0 ]; then echo "$f: nothing to request in $2"; continue; fi
-		# One request per lockfile; Yardlock skips what is already approved or pending. The link is in the output.
-		yardlock request "$f" --feed "$2" --reason "CI ${CI_PIPELINE_URL:-${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-}}: $f"
+		n=$(yardlock diff "$f" --feed "$feed" --json | jq '[.entries[] | select(.status == "missing")] | length')
+		if [ "$n" -eq 0 ]; then echo "$f: nothing to request in $feed"; continue; fi
+		# One request per lockfile; Yardlock skips what is already approved or pending. --target names the last feed
+		# to reach: without it a request goes through the chain to prod. The request link is in the output.
+		# shellcheck disable=SC2086
+		yardlock request "$f" --feed "$feed" --target "$target" --reason "CI $run_url: $f" $wait || rc=$?
 	done
-	;;
-promote)
-	from=$2 to=$3
-	missing "$to" | while IFS="$(printf '\t')" read -r format name version; do
-		[ -n "$name" ] || continue
-		id=$(yardlock why "$format" "$name" "$version" --feed "$from" --json | jq -r --arg f "$from" \
-			'select(any(.feeds[]?; .feed==$f and .state=="approved")) | .resolved.id // empty')
-		if [ -z "$id" ]; then echo "skip $format $name $version: not approved in $from (request it on the merge request first)"; continue; fi
-		echo "promote $format $name $version -> $to"
-		yardlock promote "$id" --to "$to" --reason "CI promotion from ${CI_COMMIT_SHORT_SHA:-${GITHUB_SHA:-local}}"
-	done
+	exit $rc
 	;;
 *) echo "unknown command $cmd" >&2; exit 2 ;;
 esac

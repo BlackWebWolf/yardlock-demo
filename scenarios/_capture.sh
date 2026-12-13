@@ -8,7 +8,7 @@ name=$1
 host=${YARDLOCK_HOST%:*}
 out=scenarios/$name.expected.txt
 bash "scenarios/$name.sh" 2>&1 | sed -E \
-	-e "s#${YARDLOCK_URL}#https://yardlock.example.com#g" -e "s#${host}#yardlock.example.com#g" \
+	-e "s#${YARDLOCK_URL}#https://yardlock.example.com#g" -e "s#${YARDLOCK_HOST}#yardlock.example.com#g" -e "s#${host}#yardlock.example.com#g" \
 	-e 's#(requests/)[0-9]+#\1<id>#g' -e 's#([Rr]equest[= ])[0-9]+#\1<id>#g' \
 	-e 's#sha256:[0-9a-f]{64}#sha256:<digest>#g' \
 	-e 's#(Generated|expiry) [0-9]{4}-[0-9]{2}-[0-9]{2}#\1 <date>#g' \

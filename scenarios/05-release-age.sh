@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Scenario 5: Release-age gate. A release younger than the feed's min_release_age (7d in staging and prod) is held,
-# even with a clean scan; the sandbox (no gate) is not.
+# even with a clean scan; the sandbox (no gate) is not. Yardlock >= 0.3.0: a request walks the promotion chain.
 #
 # What it proves:
+#   - the request for prod passes sandbox first (approved by policy, no gate there), then the
+#     staging step is held by the release-age gate, and prod waits behind staging (the chain view says so);
 #   - policy rule hold-young-release parks the item: `yardlock why` says "younger than the feed release-age gate"
 #     and the version is not installable in staging/prod;
 #   - the gate is the registry's publish time, not the request time (npm `time` metadata, pinned at scan);
@@ -38,33 +40,43 @@ else read -r PKG_NAME PKG_VER PUB < <(pick_fresh) || true; fi
 export PKG_NAME PKG_VER
 say "picked: $PKG_NAME@$PKG_VER, published within the last 6 days (feeds staging and prod hold releases younger than 7d)"
 
-step "1. request it for staging and prod"
-ensure_request "$PKG_NAME" "$PKG_VER" "demo: fresh release" staging prod
+step "1. request it for prod: the chain starts in sandbox"
+ensure_request "$PKG_NAME" "$PKG_VER" "demo: fresh release" prod
 # The scan worker is shared and can be minutes behind: wait (bounded, 50 min) for the policy outcome.
 for i in $(seq 1 1000); do
-	W=$(as alice yardlock why npm "$PKG_NAME" "$PKG_VER" --feed staging --feed prod)
+	W=$(as alice yardlock why npm "$PKG_NAME" "$PKG_VER" --feed staging)
 	case "$W" in *'hold until'*) break ;; esac
 	sleep 3
 done
+RID=$(request_id "$PKG_NAME" "$PKG_VER" prod)
+[ -n "$RID" ] || die "no request id"
 
-step "2. the scan passes but the release is held"
-OUT=$(as alice yardlock why npm "$PKG_NAME" "$PKG_VER" --feed staging --feed prod)
+step "2. sandbox approved it, the scan passes, but staging holds the release (and prod waits behind staging)"
+show_chain "$RID"
+OUT=$(as alice yardlock why npm "$PKG_NAME" "$PKG_VER" --feed sandbox --feed staging --feed prod)
 printf '%s\n' "$OUT" | redact
 printf "%s" "$OUT" | grep -q "younger than the feed release-age gate" || die "version was not held by the age gate"
+[ "$(feed_state "$PKG_NAME" "$PKG_VER" sandbox)" = approved ] || die "sandbox (no age gate) did not approve the fresh release"
 for f in staging prod; do
 	[ "$(feed_state "$PKG_NAME" "$PKG_VER" $f)" = approved ] && die "$f approved a release younger than its age gate"
 done
 
-step "3. not installable in staging"
+step "3. not installable in staging (the sandbox has no gate, but its tarball is not fetched here: dependencies would need their own approvals)"
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
-npm_project "$WORK" staging alice
-expect_fail "install of a held release" '404|E404|ETARGET' bash -c "cd '$WORK' && npm install '$PKG_NAME@$PKG_VER' 2>&1"
+npm_project "$WORK/st" staging alice
+expect_fail "install of a held release" '404|E404|ETARGET' bash -c "cd '$WORK/st' && npm install --cache '$WORK/c2' '$PKG_NAME@$PKG_VER' 2>&1"
 
-step "4. nobody can waive the hold, and nobody has to wait for a person"
-RID=$(request_id "$PKG_NAME" "$PKG_VER" staging)
-expect_fail "bob approving a held item" 'conflict' as bob yardlock approve "$RID" --feed staging --reason "ship it now"
+step "4. the hold is a state of the chain, not a person's queue"
+[ "$(chain_state "$RID" staging)" = held ] || die "staging step is not held: $(chain_state "$RID" staging)"
+[ "$(chain_state "$RID" prod)" = waiting ] || die "prod step should wait behind staging: $(chain_state "$RID" prod)"
+say "staging: held; prod: waiting. Nobody has to decide anything until the gate passes."
+
+step "5. nobody can waive the hold: a staging approver's approval is refused (yardlock >= bc0af8e)"
+expect_fail "bob approving the held staging step" 'held' as bob yardlock approve "$RID" --feed staging --reason "try to skip the release-age gate"
+[ "$(chain_state "$RID" staging)" = held ] || die "the refused approval changed the staging step: $(chain_state "$RID" staging)"
 say "rule hold-young-release (staging, prod): age <= feed min_release_age (7d) -> hold, until published + 7d."
-say "After the gate: the jobs worker re-evaluates the held item at 'hold until'. A patch/minor stable release with a"
-say "clean scan then matches patch-minor-clean and is approved without a human; a new package or a major bump goes"
-say "to review (scenario 3). A release the gate has already passed needs no waiting (scenario 3 and 4 use old versions)."
+say "After the gate: the jobs worker re-evaluates the held step at 'hold until'. A patch/minor stable release with a"
+say "clean scan then matches patch-minor-clean and is approved without a human, and the chain moves on to prod and"
+say "its own gate; a new package or a major bump goes to review (scenario 3). A release the gate has already passed"
+say "needs no waiting (scenarios 3 and 4 use old versions)."
 log "scenario 05 OK"

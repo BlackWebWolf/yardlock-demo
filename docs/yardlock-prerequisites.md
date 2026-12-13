@@ -1,151 +1,175 @@
+# Yardlock prerequisites and findings for the demo (status: yardlock 0.3.0, 2026-12-13)
 
-## agent 1 (apps + client config): gaps found
+Gaps the demo found while it was built against 0.2.x, and what 0.3.0 did about them. Commits and CHANGELOG entries
+refer to the yardlock repo (`git log e28c5ee..HEAD`, CHANGELOG.md section 0.3.0). The "0.3.0 re-run" sections below
+are the per-area re-runs with their own findings.
 
-- `yardlock request <Dockerfile>` cannot be used when the FROM line names the Yardlock registry (the demo's
-  `FROM ${REGISTRY}/${FEED}/...@sha256:...`): the parser treats the Yardlock host as an upstream registry and the
-  server answers `400 invalid request`. A Dockerfile that is already rewritten to the gateway should be accepted
-  (strip `<own host>/<feed>/`), or `request` should take `--registry-prefix`. Workaround: `request pkg oci
-  docker.io/library/<name> sha256:<digest>`.
-- `yardlock request pkg oci node 22-alpine` answers a bare `invalid request`; the server log says `invalid
-  repository name "node"` (needs `docker.io/library/node`) and only digests are accepted as versions in the working
-  call. The CLI should canonicalise the name and print the server's reason.
-- Error bodies of `400 invalid` hide the reason (`invalid request`); the reason is only in the gateway log.
-- npm: `npm-heuristics=warn` sends mainstream packages (`body-parser`, `@types/node`, `@types/express`, ...) to
-  `needs_review` in the sandbox feed, so a plain express app cannot be bootstrapped hands-free. Either the
-  heuristics need tuning for these (what raised the warning is not visible in `yardlock status`/`why` output), or the
-  demo needs an approver step (scenario 3).
-- Docker daemon trust: the build container cannot reach the local stack by its host name (resolves to loopback);
-  `docker build --network host` is needed on Colima. A documented `yardlock setup docker` would help.
+## Fixed in yardlock 0.3.0
 
-## agent 5 (scenarios 1, 2, 6, 7, 14, 15, 16)
+- A second request for a version already in review stayed `scanning` for ever (scenarios 6, 7): policy now evaluates the new item and it joins the review. b73a243, CHANGELOG 0.3.0 "Fixed".
+- A scan timeout looked like a review and could be approved with no check run: results arriving later re-run policy, and `approve` answers 409 `scans_missing` unless `--override-scans`. b73a243, CHANGELOG 0.3.0 "Changed".
+- A version a person rejected could be auto-approved by the next request: now `invariant:human-rejected` sends it to review. b73a243, CHANGELOG 0.3.0 "Changed".
+- A request for a rejected version waited in the scan queue again: recent trusted verdicts are reused. d56b63e.
+- trivy/grype `file exists` on multi-arch images: shared blobs are staged once. 718ffd5.
+- `request --feed X` skipped staging for prod: requests now walk the promotion chain with `--target`; CI only asks. b4e54be, d14ec17, 6ded8eb.
+- No way to wait or script on state (`why`/`request` exit 0 for pending): `--wait` and `--exit-code` (8 undecided, 9 refused). 7e8a2cc.
+- `status` hid the findings: `status --findings`. 7e8a2cc.
+- MCP `check_version` was awkward to assert on: `decided` and `next_action`; `request_versions` takes `target`. 7e8a2cc.
+- `400 invalid` hid its reason; OCI short names and `FROM <yardlock host>/<feed>/...` Dockerfiles were refused. dc21cbc, b54ac44.
+- Feed mode (shadow/enforce) needed a gateway restart and a feeds file at a fixed path: stored in the database, `feeds apply` is live; local stack takes `YARDLOCK_LOCAL_FEEDS` / `YARDLOCK_LOCAL_POLICY`. 2d03685, daa02c4.
+- Gateway refused to start with a database feed missing from its file. CHANGELOG 0.3.0 "Fixed".
+- Local stack had no notification sink wiring, users `frank`/`grace` had no tokens and nobody was in a seeders group: `.state/sinks.json`, `sync-users`, alice in `yardlock-seeders`. daa02c4.
+- `request.completed` missing after a promotion or a released hold. CHANGELOG 0.3.0 "Fixed".
+- npm-heuristics sent mainstream packages to review (`@types/*`, `core-js`, `body-parser`) and showed nothing about why: compared with the previous approved version, rules tuned. 15532f6.
+- No client setup helper and macOS keychain trust for Go/Terraform/Helm: `yardlock setup <format> --ca`. 89b04b4.
+- Moving an OCI tag upstream could not be shown: optional upstream registry in the local stack. daa02c4.
+- `export --format json` listed OCI versions by digest only: `tags` added. 7e8a2cc.
+- Credential-less OCI pull got a bare 401: the body names the `<host>/<feed>/<repo>` convention (containerd still drops the body, see the cluster re-run); scoped anonymous pull available. be272d2, 78419b9.
+- Chart could not pass check settings to the scan worker; one scan queue for everything: `worker.extraEnv`, `config.scan.settings`, scan lanes for large and oci/helm versions. e0b2c6f, 2208a9f.
+- Seed plans did not name their target feed: `seed --target`. 6ded8eb.
+- GitHub Actions had no OIDC verifier (G-VAL-10). 4bbf89c.
 
-Needed on the stack for the scenarios that cannot run against the stack as started. All are server configuration;
-none of them was applied (the shared stack is not restarted by the scenario work).
+## Fixed after 0.3.0 on main
 
-- **Scenario 1 (shadow mode)**: a feed in shadow mode. `policy/feeds.yaml` defines `adopt` with `mode: shadow`, but the
-  feed's mode is read at gateway start to build the shadow adapters, and the local stack mounts its own
-  `deploy/local/feeds.yaml`. Needed: `YARDLOCK_FEED_MODES=adopt=shadow` (or the feeds file with `adopt`) on gateway and
-  jobs, i.e. a gateway+jobs restart. The script exits 77 until `feeds show` lists `adopt` and a fetch through it
-  returns 200. `yardlock shadow-report` is a server command (reads the DB), so it runs through `operator`, not as a
-  persona.
-- **Scenario 2 (seed gate)**: `deploy/local/` uses `examples/policy/standard.yaml`, whose seed gate
-  (`feeds.<feed>.seed: {groups, until}`) is commented out, so seed requests wait for a human. The script still passes
-  (plan, filing, per-item scan results); with `SEED_GATE=1` it requires auto-approval. Needed: a policy with
-  `feeds.staging.seed` (the demo's `policy/policy.yaml` has the snippet) and a persona in the seeders group; devidp
-  has no `yardlock-seeders` group today, so use `until:` only. Even then items auto-approve only after the 7d
-  release-age gate, which fresh test packages cannot meet: use old, stable versions (the fixture does).
-- **Scenario 16 (notifications)**: a sink needs `YARDLOCK_NOTIFY_SINKS_FILE` on gateway and jobs. The local compose
-  has no setting or mount for it. Needed in `deploy/local/compose.yaml`: mount `${YARDLOCK_LOCAL_STATE_DIR}/sinks.json`
-  and set the variable on gateway and jobs (same pattern as `checks.yaml`); copy
-  `scripts/receiver/sinks.json.example` there. The sink URL is `http://host.docker.internal:9477/hook` (plain HTTP to
-  the host; Linux needs `extra_hosts: host.docker.internal:host-gateway`). Restart gateway and jobs.
-- Gaps seen:
-  - `yardlock status` shows only the count and summary of findings, not the findings; the full list (id, severity,
-    location) is only in `status --json` (`scans[].findings`) and the web UI. A `--findings` flag would help demos.
-  - `yardlock request --json` returns a JSON array (one request per feed group), `status --json` an object.
-  - Requesting an already-decided version creates a new version row and rescans it (a re-run of a rejected version
-    sits in the scan queue again), so re-runs wait as long as a first run when the scan worker is busy
-    (concurrency 1; a big OCI/Helm scan blocks every npm scan behind it for minutes).
-  - The seed plan files `staging` only; the dry-run output does not say that prod needs a second promote.
-  - `yardlock mcp` `check_version` returns `state: requestable` the first time and `pending` after a request, but
-    `installable: false` for both; fine for agents, awkward to assert on.
-  - The scan worker log shows trivy failing on images with `file exists` (staging dir collision) under concurrent
-    OCI work from other clients.
+- Approving a chain step held by the release-age gate answers 409 `held`, and a decision for a step the chain has
+  not reached answers 409 `step_not_open` (bc0af8e). Scenario 5 asserts the refusal again.
 
-## cluster enforcement (agent 3: cluster/, scenario 12)
+## Still open
 
-- Node pulls cannot use the Docker Hub path anonymously-with-credentials: containerd's `hosts.toml` cannot carry
-  credentials, so the demo uses an `imagePullSecret` per namespace (created by `cluster/up.sh` from `token alice`).
-  A first-class way to give nodes a per-cluster token (or `YARDLOCK_OCI_ANONYMOUS_PULL` scoped to a source CIDR /
-  one feed) would let `docker.io` mirror entries work for pods that do not carry a secret.
-- Without `YARDLOCK_OCI_DEFAULT_FEED`, a node pull of `docker.io/library/nginx` reaches Yardlock and fails with 401
-  (anonymous token refused) instead of a readable "not in a feed" message. The demo relies on that failure as the
-  proof of "no fallback"; a clearer error for credential-less pulls naming the feed convention would help.
-- Kyverno images are published at `reg.kyverno.io` by default in recent chart versions, which is not in Yardlock's
-  allowed upstream list (`docker.io, ghcr.io, quay.io, registry.k8s.io, gcr.io, public.ecr.aws, mcr.microsoft.com`).
-  The demo overrides the chart to `ghcr.io/kyverno/*` (same images). Consider documenting `YARDLOCK_OCI_ENDPOINTS`
-  for `reg.kyverno.io`.
-- Large multi-arch indexes (ghcr.io/kyverno/kyverno, 5 platforms) stay `quarantined` for many minutes on the local
-  stack (one scan worker); a scan of the sibling `kyvernopre` ended `trivy=error` with
-  `open /tmp/yardlock-vuln-.../image/blobs/sha256/...: file exists` (temp dir collision between concurrent scans of
-  the same image layers), which needed a human decision to approve. Worth a bug report.
-- `yardlock why` exits 0 for a version that is pending/quarantined; scripts must parse the "Feed X: approved" line.
-- kind needs the stack's host name mapped inside the node (`/etc/hosts` via `docker exec`, to `host.docker.internal`)
-  because kind has no `extraHosts`; `yardlock.localhost` would resolve to the node itself, so the default local host
-  name does not work from containers without that mapping.
+- **`deploy/local/init.sh` `retarget_idp` repacks the secrets archive with macOS `tar`**, which adds `._*`
+  AppleDouble entries; loading the archive into the volume then fails (`tar: can't remove old file ._.: Is a
+  directory`) and `make local-up` stops. Needs `COPYFILE_DISABLE=1` (and `--no-mac-metadata` where supported) on
+  the `tar -cf`.
 
-## infra formats (agent 2: infra/, scenarios 8-11)
+- **Fresh npm versions still queue behind other work.** With concurrency 1 a new npm version waited about 5 minutes (scenario 7, dotenv) while other agents' scans ran; lanes only split large oci/helm versions off. Verdict reuse helps repeats only.
+- `yardlock why` for a rejected version prints `Version: rejected` and then `Feed sandbox: pending (request N)` pointing at an older request of the same version (seen in scenario 6).
+- `yardlock why` (read-only) creates the version row: after `why npm semver 7.5.1` the state changes from `unknown` to `requestable`, so MCP `check_version` answers differently depending on whether anyone asked before. Scenario 15 accepts both.
+- `status` of a request filed several times lists one scan row per run (`SCAN OF` repeats the same combined result 8 times for minimist@0.0.8) and `status --findings` repeats the findings with it; scripts dedupe with `sort -u`.
+- Request JSON shapes: `request --json` is an array (one per feed group), `status --json` an object; top-level `status` is `decided` for approved and rejected alike and `needs_review` for a review, the outcome is in `outcome_summary.state`.
+- `yardlock approve` on a chain step that is not open yet answers a bare `409 conflict` (details in the ci agent section).
+- `status --wait` on a request in review waits for the human decision (until its timeout, exit 8); a script that only wants "scanning done" must poll `outcome_summary.state`.
+- containerd/crictl drop the 401 body, so the credential-less hint never reaches `kubectl describe pod`; `reg.kyverno.io` needs `YARDLOCK_OCI_ENDPOINTS` on the stack (cluster re-run section).
+- `yardlock request` on a Dockerfile, the CI templates and the GitLab flow are only linted here: no GitLab in the local stack (ci re-run section).
 
-- macOS Go, Terraform and Helm verify TLS with the system keychain and ignore `SSL_CERT_FILE`, so a local stack whose
-  CA is (deliberately) not installed system-wide is not trusted by them (`x509: ... certificate is not trusted`).
-  The demo runs these tools in containers on the stack's `clients` network (`scenarios/infra-lib.sh`, `run_tool`).
-  A `yardlock setup <format>` / docs note about this, or an option to export the CA for the system trust store,
-  would help macOS users; `GOINSECURE` does not apply to GOPROXY hosts.
-- `yardlock why` and `yardlock request` exit 0 for pending/needs-review versions; scripts must parse the state
-  (`why --json` -> `feeds[0].state`). A `--wait` / `--exit-code` option would remove the polling loop in every script.
-- The single scan worker serialises everything: large provider archives (hashicorp/aws), Helm and OCI scans queue
-  behind lockfile requests from other users for tens of minutes. Per-format or per-size queues (or a second scan
-  worker for the local stack) would keep small requests responsive.
-- `yardlock export --format json` lists OCI versions by digest only; the tag alias is only in `status`/`why --json`.
-- Moving an upstream tag cannot be simulated against docker.io; a local upstream registry in `YARDLOCK_OCI_ENDPOINTS`
-  for the local stack (e.g. `demo=registry:5000`) would let scenario 11 actually move a tag and show the refusal.
+## 0.3.0 re-run: cluster and scenario 12 (kubernetes agent)
 
-## Agent 4: CI + approval flow (ci/, policy/, scenarios 3, 4, 5, 13)
+Scenario 12 passes against Yardlock 0.3.0 (exit 0; expected output recaptured). `cluster/up.sh` requests with
+`--feed staging --target staging`. Findings:
 
-### Feeds file and policy on the local stack
-- The stack bind-mounts `deploy/local/feeds.yaml` at a fixed path (no variable); the policy is overridable with
-  `YARDLOCK_LOCAL_POLICY`. `policy/policy.yaml` has the same rules and order as `examples/policy/standard.yaml` (only
-  comments differ), so the demo passes with either file.
-- `yardlock feeds apply` is the live mechanism, and it accepts the file on stdin through the gateway container:
-  `operator feeds apply --dry-run --file /dev/stdin < policy/feeds.yaml` (verified: prints `create adopt: ...`).
-  It writes feed rows (approvers, TTL, age gate, promotion) in one transaction with audit events, no restart.
-  But a feed's `mode` is not stored in the database: it is read from `YARDLOCK_FEEDS_FILE` at gateway/jobs start
-  to build the shadow adapters (gaps.md G-VAL-10, "Feed mode changes need a restart"). So the shadow feed `adopt`
-  (scenario 1) needs the stack's own `deploy/local/feeds.yaml` to contain it, plus a gateway+jobs restart; applying
-  alone creates a feed that still enforces. Also: `serve` fails for feeds in the database that are absent from its
-  file unless pruned, so apply `adopt` only together with the file change, never alone. I did NOT apply anything.
-- Needed from the stack owner: copy the `adopt` block of `policy/feeds.yaml` into `deploy/local/feeds.yaml`
-  (or make `YARDLOCK_LOCAL_FEEDS` overridable like the policy) and restart gateway and jobs.
+- **containerd and crictl do not show the readable 401 message.** Yardlock answers a credential-less pull correctly: the
+  `/v2/` manifest 401 and the `/v2/token` 401 both carry a body naming the `<host>/<feed>/<repository>` convention,
+  `docker login` and `imagePullSecret`. A node pull through the containerd mirror only prints
+  `failed to fetch anonymous token: unexpected status from GET request to https://<host>/v2/token?...: 401
+  Unauthorized` (also in the pod's `ErrImagePull` event); containerd drops the body. So the message helps docker and
+  crane users, not people reading `kubectl describe pod`. The scenario therefore asserts the node error is the 401 from
+  Yardlock's token endpoint and shows the message by sending the same two requests with curl. Suggested: nothing
+  server-side that containerd would show; consider a hint in docs/clients/docker.md that the node error is only the
+  status line. The token endpoint's `WWW-Authenticate` is `Basic realm="yardlock"` for the credential-less token request.
+- **Scoped anonymous pull not applied (stack change, option).** `YARDLOCK_OCI_ANONYMOUS_PULL_CIDRS=<kind network
+  subnet>` plus `YARDLOCK_OCI_ANONYMOUS_PULL_FEEDS=staging` would make imagePullSecrets unnecessary for the kind nodes,
+  and would turn step 3's credential-less pull of `docker.io/library/nginx` into a different result (the name has no
+  feed, so with no default feed it should be NAME_UNKNOWN or the readable 401 for a non-feed first element; to be
+  re-checked). Behind Docker Desktop/colima the gateway probably sees the VM's NAT address as the peer, not the kind
+  container address, so the CIDR must be taken from the gateway's `anonymous:<cidr>` log line, not from `docker network
+  inspect kind`; a runbook note for kind on macOS would help. Documented as an option in `cluster/up.sh`.
+- **`reg.kyverno.io` needs `YARDLOCK_OCI_ENDPOINTS=reg.kyverno.io=reg.kyverno.io`** on the stack (docs/clients/docker.md).
+  Not applied; the demo pulls the identical images as `ghcr.io/kyverno/*`, which needs no setting.
+- Kind mapping per the runbook (`getent ahostsv4 host.docker.internal` into the node's `/etc/hosts`) works unchanged
+  with kind v0.31.0; `up.sh` already did this. It is lost on node restart, as the runbook says.
+- Host load: with other agents scanning, `kind create cluster` took far longer than its 120s wait suggests (the control
+  plane start and CNI were slow but succeeded); Kyverno's two images were already approved in staging from the earlier
+  run (no new request needed after the stack rebuild), so the chain request for them was not exercised this time.
+- NetworkPolicy: kindnet enforces it (kind v0.31.0 / node v1.35.0): the same `wget` from the same pod was blocked
+  with the policies, allowed with `delete networkpolicy --all`, blocked again after re-applying.
 
-### Pipelines need approver groups to promote (scenario 4 / ci/.gitlab-ci.yml)
-- `yardlock promote` from a CI JWT returns `403 not an approver of feed staging` unless `YARDLOCK_CI_JWT_GROUPS`
-  contains the target feed's approver group. Set `developers,staging-approvers,prod-approvers`; protected-ref still
-  gates staging/prod (merge-request pipelines get 403 protected_ref_required). This gives every pipeline of the
-  namespaces approver membership, though pipelines cannot decide requests. A per-feed mapping would be tighter.
-- The local stack has no GitLab, so the GitLab flow could not be run end to end: `ci/.gitlab-ci.yml` is only parsed
-  and checked (`make ci-lint`); `ci/scripts/yardlock-ci.sh` was run with alice's API token (diff, promote: the
-  promote got the expected 403 for a non-approver).
-- GitHub Actions: no OIDC verifier (G-VAL-10), a static token never carries `ref_protected`, so Yardlock cannot
-  restrict who promotes from GitHub; the demo gates it with a GitHub environment.
+## 0.3.0 re-run: CI and scenarios 3, 4, 5, 13 (ci agent)
 
-### Behaviour worth knowing (seen while scripting)
-- Self-approval is checked against the request's `origin_requesters`: a promotion request filed by bob for a
-  version alice originally requested cannot be approved by alice either. Good for four-eyes, but with one token per
-  approver group in the local stack it leaves no approver: **grace has no API token**, so a promotion that needs
-  review (any new package: no auto rule matches) cannot be completed from a script. Scenario 4 therefore walks the
-  chain with direct requests (alice requests, bob approves staging, carol approves prod) and shows the promote
-  path only as refusals plus one promotion request that bob cannot approve himself. Suggested: give grace a token in
-  the local stack (`tokens.env`), then the demo can use `promote` all the way.
-- `promotes_from` only constrains `yardlock promote`; a direct `request --feed prod` for a version never approved in
-  staging is a normal request (it was approved directly in my test with staging as target, sandbox untouched).
-- The pipeline-side flow of `yardlock promote` works on version ids; the id comes from `yardlock why --json`
-  (`.resolved.id`). A `promote --package/--version` form would remove the lookup from CI.
-- Scan queue: the single scan worker serves one global queue, so a scenario that files a new request waits behind
-  other agents' lockfile requests (observed: tens of minutes). Scenario scripts wait up to 15 minutes per step.
-- `yardlock diff --json` marks pending entries `pending` and unknown ones `missing`; `diff` exits 1 for both, but
-  `request` is only useful for `missing` (the script requests only those).
+Re-run against the 0.3.0 stack (demo feeds and policy). Scenarios 3, 4, 5 and 13 pass and their expected files are
+refreshed; `make ci-lint` passes. Changes made for 0.3.0: requests use `--target` everywhere (a request without it goes
+through the chain to prod), `promote` uses `--format/--package/--version`, CI only asks (no promote jobs, no approver
+groups in `YARDLOCK_CI_JWT_GROUPS`), the GitHub workflow uses OIDC (`YARDLOCK_GITHUB_OIDC_*`, no stored token),
+`ci/Dockerfile.ci` is on the v0.3.0 image (digest from `docker buildx imagetools inspect`, read-only), and the
+`actions/checkout` pin `11bd7190...` was confirmed as `refs/tags/v4.2.2` with `git ls-remote`. Candidate pools in
+`scenarios/ci-lib.sh` were extended (POOL_13 was exhausted after earlier runs).
 
-## Coordinator: bugs confirmed on the stack (2026-12-13)
+New Yardlock problems:
+- **A person can approve a release-age hold in a chain step (regression of the documented gate).** Scenario 5 used to
+  prove that nobody can waive the hold (`approve` on a held item: 409 conflict). On 0.3.0, `yardlock approve <id>
+  --feed staging` by bob on a chain step in state `held` ("younger than the feed release-age gate") succeeded: the
+  decision was recorded (`expires_at: null`), staging approved a 1-day-old release, and the prod step then held on its
+  own gate. So the `min_release_age` of the staging feed is waivable by any staging approver in a chain request. Not
+  in CHANGELOG or docs/decisions.md. Side effect on the stack: svelte@5.61.0 (published 2026-12-13) is approved in
+  staging (request 116, decision by bob, 365d); revoke it if unwanted. Scenario 5 no longer tries to approve the hold.
+- `yardlock approve` on a chain step that is not open yet (prod while staging waits) answers
+  `409 conflict: conflict with current state`; the message does not say that the previous step is undecided.
+- Not run on real CI: GitLab and GitHub workflows are linted only; `yardlock-ci.sh diff` and the `diff --feed prod`
+  shape (81 npm entries all `missing` in prod, so `request prod prod` asks for the whole lockfile) were checked against
+  the stack with alice's token. `request` from the script was not run (it would file requests for the whole lockfile).
+- The CI image has to carry the 0.3.0 CLI; with v0.2.1 `request --target` and `--wait` do not exist.
 
-- **A second request for a version in `needs_review` never completes.** `internal/pipeline/evaluate.go`
-  (`HandleEvaluate`, `case core.StateNeedsReview`) returns without an outcome when the new request item has none, and
-  no scan is queued because the version is already scanned. The request stays `scanning` forever (5 such requests on
-  the demo stack: 30, 44, 55, 60, 85). Effect on the demo: scenarios 6 and 7 use fixed versions, so every re-run after
-  the first hangs until its 15-minute wait fails. Expected: the new item joins the open review (outcome
-  `needs_review`), or policy is re-evaluated for its feed.
-- **trivy `file exists` on image scans** (`open /tmp/yardlock-vuln-*/image/blobs/sha256/...: file exists`), seen
-  repeatedly in one scan worker's log: the trivy scan errors and the image goes to review without vulnerability
-  results. Two scan worker containers do not collide with each other (separate /tmp); the collision is inside one.
-- **Scan timeout looks like a review.** Under a long queue, items end `needs_review: scan did not finish in time`
-  with no scan data; a person can approve them without any check having run (six were approved this way during the
-  build: requests 37, 38, 39, 46, 47, 53).
+## Coordinator: regression confirmed in 0.3.0 (request chains) - fixed in bc0af8e
+
+- **A person can approve a chain step held by the release-age gate.** `internal/catalog/approval.go` `decideItem`
+  only checks the version state (`needs_review` or `approved`), not the item's outcome. Before request chains a held
+  version was still `quarantined`, so approving it answered 409. In a chain the version is already `approved` in the
+  previous feed, so a held staging/prod step passes the check and the approval waives the gate. Seen in scenario 5 on
+  the local stack: request 116, svelte@5.61.0 (published the same day) approved into staging for 365 days by bob.
+  Expected: 409 for items whose outcome is `hold` until `outcome_until` (or an explicit, audited override like
+  `override_scans`). Introduced with request chains (b4e54be / d14ec17); not in CHANGELOG or decisions.md.
+
+## 0.3.0 re-run: apps and infra formats (agent: apps + scenarios 8-11)
+
+Closed by 0.3.0 and used: `yardlock request <Dockerfile>` with Yardlock `FROM` lines (the host must be the server's URL
+host, so `bootstrap-apps.sh` requests a copy whose `ARG REGISTRY` default is that host; the checked-in default stays
+`yardlock.example.com`), `--target`, `--wait`, `--exit-code`, `status --findings`, `yardlock setup` (client-config/ is
+now a thin wrapper), `400` reasons in the message.
+
+New problems, in order of impact:
+
+- **Scan verdicts from before an upgrade are reused, so 0.3.0 fixes do not reach versions scanned earlier.** Every
+  npm-heuristics verdict on the web lockfile's `@types/*` and `safer-buffer` dated 2026-12-12 (old rules:
+  `npm-typosquat` "scope confusion" on `@types/body-parser`, `npm-network`/`npm-child-process`/`npm-sensitive-file` on
+  `.d.ts` files) and kept sending them to review after the 0.3.0 rebuild; the same holds for old trivy `error`
+  verdicts (`golang:1.26-alpine`, `distroless/static-debian12`: the `file exists` bug, fixed in 0.3.0, still
+  reported as `trivy=error` and "needs a human decision" with no vulnerability scan). A person can do nothing useful
+  with an `error` verdict (approving without a vulnerability result is not justified), so the demo bumped to other
+  digests. Wanted: a verdict records the check version (or rule-set hash), and a request for a version whose verdict
+  came from an older check version, or ended in `error`, scans again; or `yardlock rescan <version>` for operators.
+- **A second request for an unchanged lockfile stays pending after a person approved its reviewed items.** Request 122
+  (same lockfile as 109, whose six `needs_review` items bob had approved) listed the items as `state: approved`
+  but `status: pending` and stayed `in review` until bob approved it again. It is the same family as the coordinator's
+  "second request for a version in needs_review never completes" bug: the new request item should take the version's
+  current decision. `bootstrap-apps.sh` avoids it by running `diff`/`why --exit-code` first and requesting only what
+  is not approved.
+- **The optional local upstream registry (scenario 11, moved tag) cannot be used from the local stack.** The profile
+  starts (`stack --profile upstream up -d --no-recreate --no-deps upstream-registry`, no other service recreated) and
+  `upstream.localhost` is in `YARDLOCK_OCI_ENDPOINTS`, but a request for it answers `502 upstream: upstream error`; the
+  gateway log says `upstream address is not allowed: 172.19.0.9` and `upstream URL must use https`. docs/runbooks/local.md
+  says `.localhost` ends up as plain HTTP, but the SSRF guard also refuses the private compose address.
+  `deploy/local/compose.yaml` needs `YARDLOCK_UPSTREAM_ALLOW_CIDRS` (the compose subnet) and
+  `YARDLOCK_UPSTREAM_ALLOW_HTTP_HOSTS=upstream.localhost:5000` on gateway and jobs (and scan, if it fetches); that
+  recreates those services, so it was not done. Scenario 11 probes with a request and falls back to its stand-in (a
+  never-approved tag) with this reason printed; the real path (publish, request, pull, move the tag with `docker push`,
+  refused, old digest still pulls) is written but could not be run.
+- **Real findings on the newest base images.** `node:22-alpine` (the demo's old pin) is rejected by policy (critical
+  cross-spawn CVE inside npm; a rejection cannot be overridden). `node:24-alpine` and `golang:1.26-alpine3.23` need a
+  review for high CVEs in npm's bundled node-tar/glob and in the Go 1.26.11 stdlib and alpine openssl/busybox; bob
+  approved both with the reasons recorded on requests 126 and 147. `golang:1.25-alpine` is end of life (`eol.runtime`
+  high). Not a Yardlock bug, but a team pinning "latest" images will see this on every rebuild.
+- **`docker build` and the Yardlock CA.** Docker 27 / colima: `/etc/docker/certs.d/<host>:<port>/ca.crt` makes
+  `docker pull` trust the stack, but the BuildKit built into dockerd fails the token request with `x509: ... not
+  trusted` for `FROM`. `build-images.sh` pulls the pinned bases with `docker pull` first; BuildKit then uses the local
+  image. (docs/runbooks/local.md describes `--network host` but not this.) The certs.d file for this stack's host was
+  added in the colima VM (additive, no restart). `yardlock setup docker --ca` prints the same steps.
+- **Minor**: `yardlock setup all --write` prints `wrote ...` and `docker: nothing written` lines on stderr (noisy in
+  scripts, harmless); `request` of a Dockerfile whose `ARG REGISTRY` default is a placeholder host fails with `registry
+  "..." is not allowed (add it to the OCI endpoints)`, a hint to the build-arg problem would help (the CLI cannot take
+  `--build-arg`).
+
+Evidence: scenarios 8, 9, 10, 11 exit 0 (captured); `make apps-bootstrap` passes: `npm ci` 81 packages and `tsc`
+(web), `go build` in the clients container (api), `jq` fetched and sha256-verified, both images built
+(`acme-shop-web:demo` 170 MB, `acme-shop-api:demo` 11.6 MB). Dependency bumps made to get there: express 4.21.2 ->
+4.22.3 (body-parser 1.20.9, path-to-regexp 0.1.13, qs 6.16.3: osv high findings on the old set), chi v5.2.2 -> v5.5.0
+(three high advisories), node 22-alpine -> 24-alpine, golang 1.26-alpine -> 1.26-alpine3.23, distroless debian12 ->
+debian13. Lockfiles were regenerated against the public registry metadata only (`npm install --package-lock-only`,
+`go get`); all installs go through Yardlock.

@@ -1,7 +1,0 @@
-#!/bin/sh
-# https://github.com/BlackWebWolf/yardlock/blob/main/docs/clients/docker.md
-# Images are named @HOST@/@FEED@/<repository>@sha256:<digest>. The Docker daemon must trust the registry
-# certificate; see client-config/README.md (this repo never changes daemon settings for you).
-set -eu
-dir=$(cd "$(dirname "$0")" && pwd)
-cat "$dir/token" | docker login @HOST@ --username token --password-stdin

@@ -1,31 +1,43 @@
 picked: <pkg>@<ver>, published within the last 6 days (feeds staging and prod hold releases younger than 7d)
 
-== 1. request it for staging and prod
-REQUEST  ITEMS  FEEDS         STATUS    LINK
-<id>       1      prod,staging  scanning  https://yardlock.example.com/requests/<id>
+== 1. request it for prod: the chain starts in sandbox
+REQUEST  ITEMS  CHAIN                 STATUS    LINK
+<id>      1      sandbox>staging>prod  scanning  https://yardlock.example.com/requests/<id>
 
-== 2. the scan passes but the release is held
+== 2. sandbox approved it, the scan passes, but staging holds the release (and prod waits behind staging)
+VERSION       CHAIN
+<pkg>@<ver>  sandbox approved > staging held until <date> > prod waiting (prod-approvers)
 npm <pkg> <ver>
-Version: quarantined
+Version: approved
+
+Feed sandbox: approved
+  Installable now. If the client still refuses, check its registry or mirror points at this feed.
 
 Feed staging: pending (request <id>)
   Outcome: hold until <date>
     - younger than the feed release-age gate
     - checked: <per-scanner verdicts>
+  Chain: sandbox approved > staging held until <date> > prod waiting (prod-approvers)
   Waiting for a decision: https://yardlock.example.com/requests/<id>
 
 Feed prod: pending (request <id>)
   Outcome: hold until <date>
     - younger than the feed release-age gate
     - checked: <per-scanner verdicts>
+  Chain: sandbox approved > staging held until <date> > prod waiting (prod-approvers)
   Waiting for a decision: https://yardlock.example.com/requests/<id>
 
-== 3. not installable in staging
+== 3. not installable in staging (the sandbox has no gate, but its tarball is not fetched here: dependencies would need their own approvals)
   refused: npm error code E404
 
-== 4. nobody can waive the hold, and nobody has to wait for a person
-  refused: yardlock approve: server returned 409 conflict: conflict with current state
+== 4. the hold is a state of the chain, not a person's queue
+staging: held; prod: waiting. Nobody has to decide anything until the gate passes.
+
+== 5. nobody can waive the hold: a staging approver's approval is refused (yardlock >= bc0af8e)
+  refused: yardlock approve: server returned 409 held: this step is held by the feed's release-age gate; policy decides it when the hold ends, a person cannot waive it
 rule hold-young-release (staging, prod): age <= feed min_release_age (7d) -> hold, until published + 7d.
-After the gate: the jobs worker re-evaluates the held item at 'hold until'. A patch/minor stable release with a
-clean scan then matches patch-minor-clean and is approved without a human; a new package or a major bump goes
-to review (scenario 3). A release the gate has already passed needs no waiting (scenario 3 and 4 use old versions).
+After the gate: the jobs worker re-evaluates the held step at 'hold until'. A patch/minor stable release with a
+clean scan then matches patch-minor-clean and is approved without a human, and the chain moves on to prod and
+its own gate; a new package or a major bump goes to review (scenario 3). A release the gate has already passed
+needs no waiting (scenarios 3 and 4 use old versions).
+==> scenario 05 OK

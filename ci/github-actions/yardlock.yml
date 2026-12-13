@@ -1,19 +1,28 @@
-# Yardlock in GitHub Actions for the Acme Shop demo: the same flow as ci/.gitlab-ci.yml, with a STATIC token.
+# Yardlock in GitHub Actions for the Acme Shop demo (Yardlock >= 0.3.0): the same flow as ci/.gitlab-ci.yml, keyless.
+# CI only asks: a workflow may diff, request, explain and read; promote and every decision return 403. People in each
+# feed's approver group (or promotion_mode: auto) move a request along its chain sandbox > staging > prod.
 #
-# Why a static token: Yardlock accepts GitLab CI job JWTs only. A GitHub Actions OIDC verifier is gap G-VAL-10
-# (https://github.com/BlackWebWolf/yardlock/blob/main/docs/gaps.md), so there is no keyless login, and a GitHub job
-# can never present ref_protected=true. Consequences, all deliberate here:
-#   - YARDLOCK_TOKEN is an API token (ylk_..., entry in the gateway's YARDLOCK_API_TOKENS_FILE with a short
-#     expires_at) of a bot principal in a requester-only group (no approver group). Store it as a repository secret;
-#     rotate it like any credential (docs/runbooks/key-rotation.md, "API tokens"). Pull requests from forks do not
-#     get secrets, so those runs skip the Yardlock steps.
-#   - Promotion into protected feeds is NOT gated by Yardlock for a static token (protected-ref checks apply to
-#     pipelines only). The gate is GitHub's: the promote job runs in an `environment` with required reviewers and
-#     uses a separate token held only by that environment. Prefer a human running `yardlock promote` instead.
+# Authentication: the workflow's GitHub Actions OIDC token (`permissions: id-token: write`), fetched per job with the
+# audience Yardlock expects. Nothing is stored in GitHub. Docs: docs/clients/terraform.md#github-actions and
+# docs/configuration.md in https://github.com/BlackWebWolf/yardlock.
 #
-# Repository secrets/variables: secret YARDLOCK_TOKEN, environment secret YARDLOCK_PROMOTE_TOKEN (environment
-# `yardlock-promote`), variable YARDLOCK_URL (https://yardlock.example.com), variable YARDLOCK_CI_IMAGE (your build of
-# ci/Dockerfile.ci, by digest). Not run on GitHub: only linted locally (ci/lint.sh).
+# SERVER SIDE (Yardlock gateway; chart: config.githubOidc.*, local stack: gateway environment):
+#   YARDLOCK_GITHUB_OIDC_AUDIENCE            = yardlock      (must equal AUDIENCE below; turns GitHub auth on)
+#   YARDLOCK_GITHUB_OIDC_REPOSITORIES        = acme/shop:<repository_id>   (required; the :id pin refuses a deleted and
+#                                                              re-registered name; any repo can mint a token for your audience)
+#   YARDLOCK_GITHUB_OIDC_GROUPS              = developers    (approver groups would grant nothing: workflows never decide)
+#   YARDLOCK_GITHUB_OIDC_PROTECTED_REFS      = refs/heads/main
+#   YARDLOCK_GITHUB_OIDC_ACTOR_EMAILS        = octocat=octo@example.com   (maps the run's actor to the verified email the
+#                                                              person signs in to Yardlock with, so they cannot approve their own request)
+# Protected refs: GitHub's token has no ref_protected claim, so Yardlock cannot see branch protection. A workflow counts as
+# protected only when its ref is in YARDLOCK_GITHUB_OIDC_PROTECTED_REFS (or its environment in
+# ..._PROTECTED_ENVIRONMENTS). Protect refs/heads/main on GitHub yourself (branch protection or a ruleset). Without
+# either list no workflow is protected: a request whose chain reaches staging or prod gets 403 protected_ref_required.
+# Pull requests (any ref but main) therefore request with `--target sandbox` only, as the gate job does below.
+#
+# Repository variables: YARDLOCK_URL (https://yardlock.example.com), YARDLOCK_CI_IMAGE (your build of ci/Dockerfile.ci,
+# by digest). No secrets. Pull requests from forks get no OIDC token, so those runs skip the Yardlock steps.
+# Not run on GitHub: only linted locally (make ci-lint).
 name: yardlock
 on:
   pull_request:
@@ -22,10 +31,12 @@ on:
 
 permissions:
   contents: read
+  id-token: write                          # lets a job request its OIDC token
 
 env:
   YARDLOCK_URL: ${{ vars.YARDLOCK_URL }}
   YARDLOCK_GATE_FEED: sandbox
+  AUDIENCE: yardlock                       # = YARDLOCK_GITHUB_OIDC_AUDIENCE
 
 jobs:
   gate:
@@ -34,18 +45,22 @@ jobs:
     container:
       image: ${{ vars.YARDLOCK_CI_IMAGE }}
     steps:
-      # Pinned by commit SHA (replace with the current SHA of the release you reviewed).
+      # actions/checkout v4.2.2, commit SHA verified with `git ls-remote https://github.com/actions/checkout refs/tags/v4.2.2`.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with: {persist-credentials: false}
+      - name: Fetch the Yardlock token (GitHub OIDC)
+        run: |
+          token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -r .value)
+          echo "::add-mask::$token"
+          echo "YARDLOCK_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Diff the lockfiles against the gate feed
         id: diff
-        env: {YARDLOCK_TOKEN: "${{ secrets.YARDLOCK_TOKEN }}"}
         run: yardlock-ci.sh diff "$YARDLOCK_GATE_FEED"
         continue-on-error: true
-      - name: Request what is missing
+      - name: "Request what is missing (target sandbox, a pull request is not a protected ref)"
         if: steps.diff.outcome == 'failure'
-        env: {YARDLOCK_TOKEN: "${{ secrets.YARDLOCK_TOKEN }}"}
-        run: yardlock-ci.sh request "$YARDLOCK_GATE_FEED"
+        run: yardlock-ci.sh request "$YARDLOCK_GATE_FEED" sandbox
       - name: Fail the check until approved
         if: steps.diff.outcome == 'failure'
         run: echo "lockfile entries are not approved yet; see the request link above" && exit 1
@@ -61,21 +76,30 @@ jobs:
         with: {persist-credentials: false}
       - name: npm ci through Yardlock
         working-directory: services/web
-        env: {YARDLOCK_TOKEN: "${{ secrets.YARDLOCK_TOKEN }}"}
         run: |
+          # The OIDC token is short-lived (minutes): fetch it right before the install. node is in this image.
+          YARDLOCK_TOKEN=$(wget -qO- --header "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | node -pe 'JSON.parse(require("fs").readFileSync(0)).value')
+          echo "::add-mask::$YARDLOCK_TOKEN"
+          export YARDLOCK_TOKEN
           printf 'registry=%s/%s/npm/\n//%s/%s/npm/:_authToken=${YARDLOCK_TOKEN}\n' \
             "$YARDLOCK_URL" "$YARDLOCK_GATE_FEED" "${YARDLOCK_URL#https://}" "$YARDLOCK_GATE_FEED" > .npmrc
           npm ci --ignore-scripts
 
-  promote-staging:
+  # Protected main: ask for the whole chain. There is no promote job: approvers promote, a pipeline cannot.
+  request-chain:
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
-    environment: yardlock-promote          # required reviewers = the human gate Yardlock cannot enforce here
     container:
       image: ${{ vars.YARDLOCK_CI_IMAGE }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with: {persist-credentials: false}
-      - name: Promote what sandbox approved into staging
-        env: {YARDLOCK_TOKEN: "${{ secrets.YARDLOCK_PROMOTE_TOKEN }}"}
-        run: yardlock-ci.sh promote sandbox staging
+      - name: Fetch the Yardlock token (GitHub OIDC)
+        run: |
+          token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -r .value)
+          echo "::add-mask::$token"
+          echo "YARDLOCK_TOKEN=$token" >> "$GITHUB_ENV"
+      - name: Request what prod lacks, through sandbox and staging
+        run: yardlock-ci.sh request prod prod
